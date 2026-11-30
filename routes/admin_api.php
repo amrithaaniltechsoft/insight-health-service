@@ -31,6 +31,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::put('/appointments/{id}', [AdminApi\AppointmentController::class, 'update']);
     Route::delete('/appointments/{id}', [AdminApi\AppointmentController::class, 'destroy']);
     Route::get('/appointments/calendar', [AdminApi\AppointmentController::class, 'calendar']);
+    Route::post('/appointments/{id}/add-service', [AdminApi\AppointmentController::class, 'addService']);
+    Route::post('/appointments/{id}/pay', [AdminApi\AppointmentController::class, 'pay']);
 
     // Patients & Customers Directory
     Route::get('/patients/check-email', [AdminApi\PatientController::class, 'checkEmail']);

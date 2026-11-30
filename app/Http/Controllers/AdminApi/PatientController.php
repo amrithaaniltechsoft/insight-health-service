@@ -197,8 +197,14 @@ class PatientController extends Controller
             'gender' => 'nullable|string',
             'title' => 'nullable|string',
             'address_line_1' => 'nullable|string',
+            'address_line_2' => 'nullable|string',
+            'suburb' => 'nullable|string',
             'city' => 'nullable|string',
+            'state' => 'nullable|string',
             'zip_code' => 'nullable|string',
+            'country' => 'nullable|string',
+            'emergency_contact' => 'nullable|string',
+            'medical_history' => 'nullable|string',
         ]);
 
         $custCode = Customer::generateNextCustomerCode();
@@ -209,26 +215,45 @@ class PatientController extends Controller
             'last_name' => $validated['last_name'],
             'email' => $validated['email'],
             'phone' => $validated['phone'] ?? null,
+            'emergency_contact' => $validated['emergency_contact'] ?? null,
             'dob' => $validated['dob'] ?? null,
             'gender' => $validated['gender'] ?? 'Other',
             'title' => $validated['title'] ?? null,
             'address_line_1' => $validated['address_line_1'] ?? null,
+            'address_line_2' => $validated['address_line_2'] ?? null,
+            'suburb' => $validated['suburb'] ?? null,
             'city' => $validated['city'] ?? null,
+            'state' => $validated['state'] ?? null,
             'zip_code' => $validated['zip_code'] ?? null,
+            'country' => $validated['country'] ?? null,
+            'medical_history' => $validated['medical_history'] ?? null,
             'status' => 'active',
         ]);
 
         $patCode = Patient::generateNextPatientCode();
+        $addressParts = array_filter([
+            $validated['address_line_1'] ?? null,
+            $validated['address_line_2'] ?? null,
+            $validated['suburb'] ?? null,
+            $validated['city'] ?? null,
+            $validated['state'] ?? null,
+            $validated['zip_code'] ?? null,
+            $validated['country'] ?? null,
+        ]);
 
         $patient = Patient::create([
             'patient_code' => $patCode,
             'customer_id' => $customer->id,
+            'title' => $validated['title'] ?? null,
             'first_name' => $validated['first_name'],
             'last_name' => $validated['last_name'],
             'dob' => $validated['dob'] ?? null,
             'gender' => $validated['gender'] ?? 'Other',
             'email' => $validated['email'],
             'phone' => $validated['phone'] ?? null,
+            'address' => !empty($addressParts) ? implode(', ', $addressParts) : null,
+            'emergency_contact' => !empty($validated['emergency_contact']) ? ['notes' => $validated['emergency_contact']] : null,
+            'medical_history' => !empty($validated['medical_history']) ? [$validated['medical_history']] : null,
             'status' => 'active',
         ]);
 
@@ -440,6 +465,7 @@ class PatientController extends Controller
             'last_name' => $validated['last_name'],
             'email' => $validated['email'],
             'phone' => $validated['phone'] ?? null,
+            'emergency_contact' => $validated['emergency_contact'] ?? null,
             'dob' => $validated['dob'] ?? null,
             'gender' => $validated['gender'] ?? 'Other',
             'title' => $validated['title'] ?? null,
@@ -593,9 +619,9 @@ class PatientController extends Controller
             'email' => $patient->email ?? ($patient->customer ? $patient->customer->email : ''),
             'phone' => $patient->phone ?? ($patient->customer ? $patient->customer->phone : ''),
             'address' => $patient->address ?? '',
-            'medical_history' => $patient->medical_history ?? '',
+            'medical_history' => is_array($patient->medical_history) ? implode("\n", array_filter($patient->medical_history)) : ($patient->medical_history ?? ''),
             'allergies' => $patient->allergies ?? [],
-            'emergency_contact' => $patient->emergency_contact ?? null,
+            'emergency_contact' => is_array($patient->emergency_contact) ? ($patient->emergency_contact['notes'] ?? implode(', ', array_filter($patient->emergency_contact))) : ($patient->emergency_contact ?? ''),
             'status' => $patient->status ?? 'active',
             'customer' => $customerData,
             'appointments' => $appointments,
@@ -623,14 +649,27 @@ class PatientController extends Controller
             'last_name' => 'nullable|string',
             'email' => 'nullable|email',
             'phone' => 'nullable|string',
+            'emergency_contact' => 'nullable|string',
+            'medical_history' => 'nullable|string',
             'dob' => 'nullable|date',
             'gender' => 'nullable|string',
             'blood_group' => 'nullable|string',
             'allergies' => 'nullable',
             'address' => 'nullable|string',
+            'emergency_contact' => 'nullable|string',
             'medical_history' => 'nullable|string',
             'status' => 'nullable|string',
         ]);
+
+        if ($request->has('emergency_contact')) {
+            $ec = $request->input('emergency_contact');
+            $validated['emergency_contact'] = !empty($ec) ? ['notes' => $ec] : null;
+        }
+
+        if ($request->has('medical_history')) {
+            $mh = $request->input('medical_history');
+            $validated['medical_history'] = !empty($mh) ? [$mh] : null;
+        }
 
         if ($request->has('allergies')) {
             $rawAllergies = $request->input('allergies');
@@ -699,6 +738,8 @@ class PatientController extends Controller
             'gender' => $customer->gender ?? 'Other',
             'email' => $customer->email,
             'phone' => $customer->phone ?? 'N/A',
+            'emergency_contact' => $customer->emergency_contact ?? '',
+            'medical_history' => $customer->medical_history ?? '',
             'title' => $customer->title ?? '',
             'address_line_1' => $customer->address_line_1 ?? '',
             'address_line_2' => $customer->address_line_2 ?? '',
@@ -731,6 +772,8 @@ class PatientController extends Controller
             'last_name' => 'nullable|string',
             'email' => 'nullable|email',
             'phone' => 'nullable|string',
+            'emergency_contact' => 'nullable|string',
+            'medical_history' => 'nullable|string',
             'dob' => 'nullable|date',
             'gender' => 'nullable|string',
             'title' => 'nullable|string',

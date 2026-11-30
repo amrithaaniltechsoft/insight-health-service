@@ -137,7 +137,25 @@ class OverviewController extends Controller
 
         $todayAppointments = $todayQuery->get()->map($mapAppointment);
 
-        // 6. Recent Appointments (Fallback or activity log - scoped for clinicians, eager-loads patient.customer)
+        // 6. Upcoming Appointments (Scheduled/Confirmed appointments from today onwards)
+        $upcomingQuery = Appointment::with(['patient.customer', 'service', 'staff'])
+            ->where('appointment_date', '>=', $todayStr)
+            ->whereNotIn('status', ['Cancelled', 'No-Show', 'Completed'])
+            ->orderBy('appointment_date', 'asc')
+            ->orderBy('start_time', 'asc')
+            ->limit(20);
+
+        if ($isClinician) {
+            if ($staff) {
+                $upcomingQuery->where('staff_id', $staff->id);
+            } else {
+                $upcomingQuery->whereRaw('1 = 0');
+            }
+        }
+
+        $upcomingAppointments = $upcomingQuery->get()->map($mapAppointment);
+
+        // 7. Recent Appointments (Fallback or activity log - scoped for clinicians, eager-loads patient.customer)
         $recentQuery = Appointment::with(['patient.customer', 'service', 'staff'])
             ->orderBy('appointment_date', 'desc')
             ->orderBy('start_time', 'desc')
@@ -261,6 +279,7 @@ class OverviewController extends Controller
                 'monthRevenue' => (float) $monthRevenue,
             ],
             'todaySchedule' => $todayAppointments,
+            'upcomingSchedule' => $upcomingAppointments,
             'recentAppointments' => $recentAppointments,
             'notifications' => $notifications,
             'clinicians' => $clinicians,

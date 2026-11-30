@@ -21,6 +21,7 @@ class Customer extends Authenticatable
         'title',
         'dob',
         'phone',
+        'emergency_contact',
         'address_line_1',
         'address_line_2',
         'suburb',

@@ -18,7 +18,7 @@ class AppointmentController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Appointment::with(['patient.customer', 'service', 'staff', 'clinic']);
+        $query = Appointment::with(['patient.customer', 'service', 'staff', 'clinic', 'payments.transactions']);
 
         // Clinician authorization: a clinician can strictly ONLY see appointments allotted directly to them
         $user = $request->user();
@@ -162,6 +162,42 @@ class AppointmentController extends Controller
             }
             $serviceDisplay = count($serviceTitles) > 0 ? implode(" + ", $serviceTitles) : 'Health Scan';
 
+            $pay = $apt->payments->sortByDesc('id')->first();
+            $totalAmount = 0.0;
+            $amountPaid = 0.0;
+
+            if ($pay) {
+                $totalAmount = (float) $pay->total_amount;
+                $amountPaid = (float) $pay->amount_paid;
+            } else {
+                if (is_array($apt->service_ids) && count($apt->service_ids) > 0) {
+                    $totalAmount = (float) collect($apt->service_ids)
+                        ->map(fn($id) => $servicesMap->get($id))
+                        ->filter()
+                        ->sum('price');
+                }
+                if ($totalAmount <= 0 && $apt->service) {
+                    $totalAmount = (float) ($apt->service->price ?? 80.0);
+                }
+                if ($totalAmount <= 0) $totalAmount = 80.0;
+
+                if ($apt->payment_status === 'Paid') {
+                    $amountPaid = $totalAmount;
+                } elseif ($apt->payment_status === 'Partial') {
+                    $amountPaid = round($totalAmount * 0.5, 2);
+                } else {
+                    $amountPaid = 0.0;
+                }
+            }
+
+            $amountDue = max(0, $totalAmount - $amountPaid);
+            $computedPaymentStatus = ($amountDue <= 0 && $totalAmount > 0)
+                ? 'Paid'
+                : ($amountPaid > 0 ? 'Partial' : ($apt->payment_status ?: 'Pending'));
+            if ($pay && $pay->status === 'Refunded') {
+                $computedPaymentStatus = 'Refunded';
+            }
+
             return [
                 'id' => $apt->appointment_code,
                 'rawId' => $apt->id,
@@ -175,7 +211,12 @@ class AppointmentController extends Controller
                 'date' => $apt->appointment_date ? (is_string($apt->appointment_date) ? $apt->appointment_date : $apt->appointment_date->format('Y-m-d')) : '',
                 'time' => $apt->start_time ? date('g:i A', strtotime($apt->start_time)) : '',
                 'status' => $apt->status,
-                'paymentStatus' => $apt->payment_status,
+                'paymentStatus' => $computedPaymentStatus,
+                'totalAmount' => $totalAmount,
+                'amountPaid' => $amountPaid,
+                'amountDue' => $amountDue,
+                'paymentId' => $pay ? $pay->id : null,
+                'invoiceNumber' => $pay ? $pay->invoice_number : null,
                 'clinician' => $apt->staff ? trim($apt->staff->first_name . ' ' . $apt->staff->last_name) : 'Unassigned',
                 'staffId' => $apt->staff_id,
                 'notes' => $apt->notes,
@@ -714,6 +755,236 @@ class AppointmentController extends Controller
         return response()->json([
             'status' => 'success',
             'events' => $appointments
+        ]);
+    }
+
+    /**
+     * Add one or more additional services to an existing appointment and record payment / ledger entry.
+     */
+    public function addService(Request $request, $id)
+    {
+        $appointment = Appointment::where(function ($q) use ($id) {
+            $q->where('id', $id)->orWhere('appointment_code', $id);
+        })->first();
+
+        if (!$appointment) {
+            return response()->json(['status' => 'error', 'message' => 'Appointment not found'], 404);
+        }
+
+        $validated = $request->validate([
+            'service_ids' => 'required|array|min:1',
+            'payment_option' => 'nullable|string|in:full,deposit,pay_at_clinic',
+            'payment_method' => 'nullable|string',
+            'amount_paid' => 'nullable|numeric|min:0',
+            'notes' => 'nullable|string',
+        ]);
+
+        $newServiceIds = array_values(array_filter(array_map(function ($sId) {
+            return intval(preg_replace('/[^0-9]/', '', (string)$sId));
+        }, $validated['service_ids'])));
+
+        if (empty($newServiceIds)) {
+            return response()->json(['status' => 'error', 'message' => 'No valid service selected.'], 422);
+        }
+
+        $newServices = Service::whereIn('id', $newServiceIds)->get();
+        if ($newServices->isEmpty()) {
+            return response()->json(['status' => 'error', 'message' => 'Selected services not found in catalogue.'], 404);
+        }
+
+        $newServicesTotal = (float) $newServices->sum('price');
+        $newServiceTitles = $newServices->map(fn($s) => $s->title ?? $s->service_name)->filter()->toArray();
+
+        // Merge service IDs
+        $currentServiceIds = is_array($appointment->service_ids) ? $appointment->service_ids : ($appointment->service_id ? [$appointment->service_id] : []);
+        $mergedServiceIds = array_values(array_unique(array_merge($currentServiceIds, $newServiceIds)));
+
+        $appointment->service_ids = $mergedServiceIds;
+        if (empty($appointment->service_id) && count($mergedServiceIds) > 0) {
+            $appointment->service_id = $mergedServiceIds[0];
+        }
+
+        $addedNote = "Added Service(s): " . implode(", ", $newServiceTitles);
+        $appointment->notes = !empty($appointment->notes) ? ($appointment->notes . " | " . $addedNote) : $addedNote;
+
+        // Payment Calculation
+        $paymentOption = $validated['payment_option'] ?? 'pay_at_clinic';
+        $paymentMethod = $validated['payment_method'] ?? 'Card';
+        $amountPaidNow = 0.0;
+
+        if ($paymentOption === 'full') {
+            $amountPaidNow = isset($validated['amount_paid']) && $validated['amount_paid'] > 0
+                ? (float)$validated['amount_paid']
+                : $newServicesTotal;
+        } elseif ($paymentOption === 'deposit') {
+            $amountPaidNow = isset($validated['amount_paid']) && $validated['amount_paid'] > 0
+                ? (float)$validated['amount_paid']
+                : round($newServicesTotal * 0.5, 2);
+        } else {
+            // pay_at_clinic
+            $amountPaidNow = 0.0;
+        }
+
+        // Find or create Payment record
+        $payment = Payment::where('appointment_id', $appointment->id)->first();
+        if (!$payment) {
+            $prevTotal = (float) Service::whereIn('id', $currentServiceIds)->sum('price') ?: 80.0;
+            $prevPaid = ($appointment->payment_status === 'Paid') ? $prevTotal : (($appointment->payment_status === 'Partial') ? round($prevTotal * 0.5, 2) : 0.0);
+            $invoiceNum = 'INV-' . date('Y') . '-' . str_pad($appointment->id, 4, '0', STR_PAD_LEFT);
+            if (Payment::where('invoice_number', $invoiceNum)->exists()) {
+                $invoiceNum = 'INV-' . date('Y') . '-' . rand(1000, 9999);
+            }
+
+            $payment = Payment::create([
+                'invoice_number' => $invoiceNum,
+                'appointment_id' => $appointment->id,
+                'patient_id' => $appointment->patient_id,
+                'subtotal' => $prevTotal,
+                'total_amount' => $prevTotal,
+                'amount_paid' => $prevPaid,
+                'payment_method' => $paymentMethod,
+                'status' => $appointment->payment_status ?: 'Pending',
+            ]);
+        }
+
+        $payment->total_amount = (float) $payment->total_amount + $newServicesTotal;
+        $payment->subtotal = (float) $payment->subtotal + $newServicesTotal;
+        $payment->amount_paid = (float) $payment->amount_paid + $amountPaidNow;
+
+        $newPaymentStatus = ($payment->amount_paid >= $payment->total_amount && $payment->total_amount > 0)
+            ? 'Paid'
+            : ($payment->amount_paid > 0 ? 'Partial' : 'Pending');
+
+        $payment->status = $newPaymentStatus;
+        if ($amountPaidNow > 0) {
+            $payment->payment_method = $paymentMethod;
+        }
+        $payment->save();
+
+        if ($amountPaidNow > 0) {
+            $txnType = ($paymentOption === 'deposit') ? 'Advance Deposit (Added Service)' : 'Service Addition Payment';
+            $txnNotes = 'Payment for added service(s): ' . implode(', ', $newServiceTitles);
+            $txnRef = 'TXN-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+
+            PaymentTransaction::create([
+                'payment_id' => $payment->id,
+                'amount' => $amountPaidNow,
+                'payment_method' => $paymentMethod,
+                'transaction_type' => $txnType,
+                'transaction_ref' => $txnRef,
+                'notes' => $txnNotes,
+                'paid_at' => now(),
+            ]);
+        }
+
+        $appointment->payment_status = $newPaymentStatus;
+        $appointment->save();
+
+        $fresh = $appointment->fresh(['patient', 'service', 'staff', 'payments.transactions']);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Service added successfully and ledger updated.',
+            'data' => [
+                'appointment' => $fresh,
+                'payment' => $payment->fresh(['transactions']),
+                'totalAmount' => (float)$payment->total_amount,
+                'amountPaid' => (float)$payment->amount_paid,
+                'amountDue' => max(0, (float)$payment->total_amount - (float)$payment->amount_paid),
+                'paymentStatus' => $newPaymentStatus,
+            ]
+        ]);
+    }
+
+    /**
+     * Record a payment against an appointment (Pay Now action).
+     */
+    public function pay(Request $request, $id)
+    {
+        $appointment = Appointment::where(function ($q) use ($id) {
+            $q->where('id', $id)->orWhere('appointment_code', $id);
+        })->first();
+
+        if (!$appointment) {
+            return response()->json(['status' => 'error', 'message' => 'Appointment not found'], 404);
+        }
+
+        $validated = $request->validate([
+            'amount' => 'required|numeric|min:0.01',
+            'payment_method' => 'nullable|string',
+            'notes' => 'nullable|string',
+        ]);
+
+        $paidNow = (float) $validated['amount'];
+        $method = $validated['payment_method'] ?? 'Card';
+
+        $payment = Payment::where('appointment_id', $appointment->id)->first();
+        if (!$payment) {
+            $serviceIds = is_array($appointment->service_ids) ? $appointment->service_ids : ($appointment->service_id ? [$appointment->service_id] : []);
+            $totalPrice = (float) Service::whereIn('id', $serviceIds)->sum('price') ?: ($appointment->service ? (float)$appointment->service->price : 80.0);
+            if ($totalPrice <= 0) $totalPrice = 80.0;
+
+            $invoiceNum = 'INV-' . date('Y') . '-' . str_pad($appointment->id, 4, '0', STR_PAD_LEFT);
+            if (Payment::where('invoice_number', $invoiceNum)->exists()) {
+                $invoiceNum = 'INV-' . date('Y') . '-' . rand(1000, 9999);
+            }
+
+            $payment = Payment::create([
+                'invoice_number' => $invoiceNum,
+                'appointment_id' => $appointment->id,
+                'patient_id' => $appointment->patient_id,
+                'subtotal' => $totalPrice,
+                'total_amount' => $totalPrice,
+                'amount_paid' => 0.0,
+                'payment_method' => $method,
+                'status' => 'Pending',
+            ]);
+        }
+
+        $newAmountPaid = (float)$payment->amount_paid + $paidNow;
+        if ($newAmountPaid > (float)$payment->total_amount && (float)$payment->total_amount > 0) {
+            $newAmountPaid = (float)$payment->total_amount;
+        }
+
+        $newStatus = ($newAmountPaid >= (float)$payment->total_amount && (float)$payment->total_amount > 0)
+            ? 'Paid'
+            : ($newAmountPaid > 0 ? 'Partial' : 'Pending');
+
+        $payment->amount_paid = $newAmountPaid;
+        $payment->payment_method = $method;
+        $payment->status = $newStatus;
+        $payment->save();
+
+        $txnType = ($newStatus === 'Paid') ? 'Remaining Balance (At Clinic)' : 'Partial Payment (At Clinic)';
+        $txnNotes = $validated['notes'] ?? (($newStatus === 'Paid') ? 'Full remaining balance settled at clinic' : 'Payment received at clinic');
+        $txnRef = 'TXN-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+
+        PaymentTransaction::create([
+            'payment_id' => $payment->id,
+            'amount' => $paidNow,
+            'payment_method' => $method,
+            'transaction_type' => $txnType,
+            'transaction_ref' => $txnRef,
+            'notes' => $txnNotes,
+            'paid_at' => now(),
+        ]);
+
+        $appointment->payment_status = $newStatus;
+        $appointment->save();
+
+        $fresh = $appointment->fresh(['patient', 'service', 'staff', 'payments.transactions']);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Payment recorded successfully.',
+            'data' => [
+                'appointment' => $fresh,
+                'payment' => $payment->fresh(['transactions']),
+                'totalAmount' => (float)$payment->total_amount,
+                'amountPaid' => (float)$payment->amount_paid,
+                'amountDue' => max(0, (float)$payment->total_amount - (float)$payment->amount_paid),
+                'paymentStatus' => $newStatus,
+            ]
         ]);
     }
 }

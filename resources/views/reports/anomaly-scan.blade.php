@@ -39,7 +39,7 @@
     }
     table.grid td {
         border: 1px solid #000;
-        padding: 3px 6px;
+        padding: 5px 6px;
         vertical-align: middle;
         font-size: 10px;
     }
