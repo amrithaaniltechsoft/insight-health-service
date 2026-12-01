@@ -104,11 +104,13 @@
         /* Footer text size: the knob to make the footer bigger/smaller. */
         font-size: 16px;
     }
+    @include('reports.partials.fixed-frame-css')
 </style>
 </head>
 <body>
+    @include('reports.partials.header')
+    @include('reports.partials.footer')
     <div class="report">
-        @include('reports.partials.header')
 
         <div class="title-bar">{{ $v['title'] }}</div>
 
@@ -230,8 +232,6 @@
             </tbody>
         </table>
 
-        {{-- Footer contact strip --}}
-        @include('reports.partials.footer')
     </div>
 </body>
 </html>

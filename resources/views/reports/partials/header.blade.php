@@ -1,3 +1,5 @@
 @if (!empty($v['logoSrc']))
-    <img src="{{ $v['logoSrc'] }}" class="letterhead" alt="Insight Health Services">
+    <header class="pdf-header">
+        <img src="{{ $v['logoSrc'] }}" class="letterhead" alt="Insight Health Services">
+    </header>
 @endif

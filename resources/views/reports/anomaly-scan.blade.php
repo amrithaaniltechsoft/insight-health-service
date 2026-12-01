@@ -91,11 +91,13 @@
         @endif
         font-size: 13px;
     }
+    @include('reports.partials.fixed-frame-css')
 </style>
 </head>
 <body>
+    @include('reports.partials.header')
+    @include('reports.partials.footer')
     <div class="report">
-        @include('reports.partials.header')
 
         <div class="doc-title">{{ $v['title'] ?: 'ANOMALY ULTRASOUND SCAN' }}</div>
 
@@ -388,8 +390,6 @@
             </table>
         </div>
 
-        {{-- Footer Band --}}
-        @include('reports.partials.footer')
     </div>
 </body>
 </html>
