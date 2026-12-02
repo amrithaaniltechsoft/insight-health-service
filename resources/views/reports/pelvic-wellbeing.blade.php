@@ -117,7 +117,7 @@
             </tbody>
         </table>
 
-        <div style="padding: 6px 10px 4px 10px;">
+        <div style="padding: 6px 0 4px 0;">
             {{-- Decontamination and Consent --}}
             <div style="padding: 6px 10px; background-color: #fafafa; border: 1px solid #000; font-size: 9.5px; line-height: 1.45;">
                 {{ $v['decontamination'] }}

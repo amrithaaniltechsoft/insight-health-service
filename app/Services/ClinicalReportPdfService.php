@@ -85,6 +85,10 @@ class ClinicalReportPdfService
             return 'reports.3d-4d-scan';
         }
 
+        if (str_contains($haystack, 'gender')) {
+            return 'reports.gender-wellbeing';
+        }
+
         if (str_contains($haystack, 'early pregnancy')) {
             return 'reports.early-pregnancy';
         }
@@ -132,11 +136,13 @@ class ClinicalReportPdfService
         $haystack = strtolower(($report->report_type ?? '') . ' ' . ($report->display_title ?? ''));
 
         $defaultComments = 'Advised to follow NHS antenatal care pathway.';
-        if (str_contains($haystack, 'growth') || str_contains($haystack, 'presentation')) {
+        if (str_contains($haystack, 'growth') || str_contains($haystack, 'presentation') || str_contains($haystack, 'gender')) {
             $defaultComments = 'Normal growth velocity. Advised to follow NHS antenatal care pathway.';
         } elseif (str_contains($haystack, 'anomaly')) {
             $defaultComments = 'No obvious fetal abnormalities detected on scan today. Advised to follow NHS antenatal care pathway';
         }
+
+        $isPelvic = str_contains($haystack, 'pelvic') || str_contains($haystack, 'gynaecological');
 
         return [
             'title'             => trim(preg_replace('/\s*\(PDF\)\s*$/i', '', (string) $report->display_title)),
@@ -216,7 +222,7 @@ class ClinicalReportPdfService
             'study_description' => $this->text($data['studyDescription'] ?? 'Gynaecological ultrasound'),
             'referrer'          => $this->text($data['referrer'] ?? 'Self-referral'),
             'decontamination'   => $this->text($data['decontamination'] ?? 'Transabdominal and transvaginal ultrasound examination performed with consent. Consent form signed. Transvaginal probe decontaminated with TRISTEL DUO LOT (10) 816901 Expiry date: 09.07.2026'),
-            'clinical_indication' => $this->text($data['clinicalIndication'] ?? 'Nil gynae history. Nil medical history.'),
+            'clinical_indication' => $this->text($data['clinicalIndication'] ?? ($isPelvic ? 'Nil gynae history. Nil medical history.' : '')),
             'lmp'               => $this->text($data['lmp'] ?? ''),
             'para'              => $this->text($data['para'] ?? ''),
             'normal_births'     => $this->text($data['normalBirths'] ?? ''),

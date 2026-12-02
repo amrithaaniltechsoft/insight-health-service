@@ -137,7 +137,7 @@
             </tbody>
         </table>
 
-        <div style="padding: 6px 8px 4px 8px;">
+        <div style="padding: 6px 0 4px 0;">
             {{-- Primary findings & Gender --}}
             <table class="layout-table">
                 <tr>
