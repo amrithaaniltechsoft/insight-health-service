@@ -45,7 +45,7 @@ class ClinicalReportPdfService
      */
     public function build(PatientClinicalReport $report): string
     {
-        $report->loadMissing('patient');
+        $report->loadMissing('patient.customer');
 
         $viewName = $this->resolveView($report);
         $html = view($viewName, ['v' => $this->values($report)])->render();
@@ -81,11 +81,19 @@ class ClinicalReportPdfService
             return 'reports.pelvic-wellbeing';
         }
 
+        if (str_contains($haystack, 'abdominal')) {
+            return 'reports.abdominal-ultrasound';
+        }
+
+        if (str_contains($haystack, 'testicular')) {
+            return 'reports.testicular-ultrasound';
+        }
+
         if (str_contains($haystack, '3d') || str_contains($haystack, '4d')) {
             return 'reports.3d-4d-scan';
         }
 
-        if (str_contains($haystack, 'early pregnancy')) {
+        if (str_contains($haystack, 'early pregnancy') || str_contains($haystack, 'reassurance')) {
             return 'reports.early-pregnancy';
         }
 
@@ -131,11 +139,44 @@ class ClinicalReportPdfService
 
         $haystack = strtolower(($report->report_type ?? '') . ' ' . ($report->display_title ?? ''));
 
+        $isPelvic = str_contains($haystack, 'pelvic') || str_contains($haystack, 'gynaecological');
+        $isAbdominal = str_contains($haystack, 'abdominal');
+        $isTesticular = str_contains($haystack, 'testicular');
+        $isReassuranceOrEarly = str_contains($haystack, 'reassurance') || str_contains($haystack, 'early pregnancy');
+
         $defaultComments = 'Advised to follow NHS antenatal care pathway.';
         if (str_contains($haystack, 'growth') || str_contains($haystack, 'presentation')) {
             $defaultComments = 'Normal growth velocity. Advised to follow NHS antenatal care pathway.';
         } elseif (str_contains($haystack, 'anomaly')) {
             $defaultComments = 'No obvious fetal abnormalities detected on scan today. Advised to follow NHS antenatal care pathway';
+        }
+
+        $patientAddress = trim((string) ($patient?->address ?? ''));
+        if (str_contains($patientAddress, '~')) {
+            $patientAddress = collect(explode('~', $patientAddress))
+                ->map(fn($v) => trim($v))
+                ->filter()
+                ->implode(', ');
+        }
+        if ($patientAddress === '' && $patient?->customer) {
+            $c = $patient->customer;
+            $patientAddress = collect([
+                $c->address_line_1,
+                $c->address_line_2,
+                $c->suburb,
+                $c->city,
+                $c->state,
+                $c->zip_code,
+                $c->country,
+            ])->map(fn($v) => trim((string) $v))->filter()->implode(', ');
+        }
+
+        $reportAddress = $this->text($data['address'] ?? '');
+        if (str_contains($reportAddress, '~')) {
+            $reportAddress = collect(explode('~', $reportAddress))
+                ->map(fn($v) => trim($v))
+                ->filter()
+                ->implode(', ');
         }
 
         return [
@@ -146,15 +187,15 @@ class ClinicalReportPdfService
             'study_date'        => $this->date($data['studyDate'] ?? $report->created_at),
             'contact_no'        => $this->text($data['contactNo'] ?? ($patient?->phone ?? '')),
             'consent'           => $this->text($data['consentToScan'] ?? '') ?: 'Yes',
-            'clinical_indication' => $this->text($data['clinicalIndication'] ?? ''),
+            'clinical_indication' => $this->text($data['clinicalIndication'] ?? ($isPelvic ? 'Nil gynae history. Nil medical history.' : '')),
             'scan_method'       => $this->text($data['scanMethod'] ?? '') ?: 'Transabdominal',
             'fetal_heart'       => $this->text($data['fetalHeart'] ?? '') ?: 'Present',
             'fetal_movement'    => $this->text($data['fetalMovement'] ?? ($data['fetalMovements'] ?? ($data['movements'] ?? 'Normal'))),
-            'placenta'          => $this->text($data['placenta'] ?? '') ?: 'Anterior',
+            'placenta'          => array_key_exists('placenta', $data) ? $this->text($data['placenta']) : ($isReassuranceOrEarly ? '' : 'Anterior'),
             'placenta_site'     => $this->text($data['placentaSite'] ?? ($data['placentaLocation'] ?? ($data['placenta'] ?? 'Fundal'))),
             'singleton'         => $isMultiple ? 'No' : ($this->text($data['singleton'] ?? '') ?: 'Yes'),
-            'multiple'          => $isMultiple ? ($multipleVal ?: 'Yes') : 'No',
-            'placental_position' => $this->text($data['placentalPosition'] ?? '') ?: 'Clear of Os',
+            'multiple'          => $isMultiple ? ($multipleVal ?: 'Yes') : ($this->text($data['multiple'] ?? '') ?: 'No'),
+            'placental_position' => array_key_exists('placentalPosition', $data) ? $this->text($data['placentalPosition']) : ($isReassuranceOrEarly ? '' : 'Clear of Os'),
             'gestation'         => $gestation,
             'gestation_weeks'   => $this->text($data['gestationWeeks'] ?? ''),
             'gestation_days'    => $this->text($data['gestationDays'] ?? ''),
@@ -210,20 +251,26 @@ class ClinicalReportPdfService
             'comments'          => $this->text($data['comments'] ?? ($data['reportSummary'] ?? $defaultComments)),
             'sonographer'       => $this->text($data['sonographer'] ?? ''),
             'chaperone'         => $this->text($data['chaperone'] ?? ''),
-            // Pelvic Ultrasound scan specific fields
-            'address'           => $this->text($data['address'] ?? ($patient?->address ?? '')),
+            // Pelvic / Abdominal / Testicular Ultrasound scan specific fields
+            'address'           => $reportAddress ?: $patientAddress,
             'nhs_no'            => $this->text($data['nhsNumber'] ?? ($data['nhsNo'] ?? '')),
-            'study_description' => $this->text($data['studyDescription'] ?? 'Gynaecological ultrasound'),
+            'study_description' => $this->text($data['studyDescription'] ?? ($isAbdominal ? 'Abdominal examination' : ($isTesticular ? '' : 'Gynaecological ultrasound'))),
             'referrer'          => $this->text($data['referrer'] ?? 'Self-referral'),
             'decontamination'   => $this->text($data['decontamination'] ?? 'Transabdominal and transvaginal ultrasound examination performed with consent. Consent form signed. Transvaginal probe decontaminated with TRISTEL DUO LOT (10) 816901 Expiry date: 09.07.2026'),
-            'clinical_indication' => $this->text($data['clinicalIndication'] ?? 'Nil gynae history. Nil medical history.'),
             'lmp'               => $this->text($data['lmp'] ?? ''),
             'para'              => $this->text($data['para'] ?? ''),
             'normal_births'     => $this->text($data['normalBirths'] ?? ''),
             'cs'                => $this->text($data['cs'] ?? ''),
-            'scan_findings'     => $this->text($data['scanFindings'] ?? "Normal looking anteverted uterus measures : \nThe myometrium is unremarkable\nCx appears normal – up to date with smears. \nEndometrium is well defined/triphasic measuring    mm \nBoth ovaries are normal in size/shape and appearance. \nNil adnexal mass/cyst or free fluid."),
+            'scan_findings'     => $this->text($data['scanFindings'] ?? ($isAbdominal
+                ? "Liver is normal in size, echotexture and outline. No intra or extra ductal dilatation or focal lesions. Portal vein shows patent venous flow. Thin-walled gall bladder appears normal and shows no pathology within. Common bile duct is within normal limits (mm). \n\nKidneys are normal in size, echotexture and cortical thickness. No obvious evidence of scarring or focal lesions. No hydronephrosis seen bilaterally. Bipolar renal measurements: Right kidney – cm, Left kidney –cm. Spleen is normal in contour and size. Cranio-caudal splenic measurement – cm. Pancreas appear normal where visualised. Partially obscured by gassy shadows. Aorta is of normal calibre, measuring cm in transverse diameter. No obvious ascites seen."
+                : ($isTesticular ? '' : "Normal looking anteverted uterus measures : \nThe myometrium is unremarkable\nCx appears normal – up to date with smears. \nEndometrium is well defined/triphasic measuring    mm \nBoth ovaries are normal in size/shape and appearance. \nNil adnexal mass/cyst or free fluid."))),
+            'summary'           => $this->text($data['summary'] ?? ($isAbdominal ? 'Normal upper abdominal examination. No obvious cause identified on scan today.' : '')),
             'impression'        => $this->text($data['impression'] ?? ($data['clinicalObservations'] ?? '')),
-            'disclaimer'        => $this->text($data['disclaimer'] ?? "The pelvic ultrasound scan has been performed with care and is intended to aid in monitoring your overall health. However, due to the inherent limitations of ultrasound, not all pathologies may be detected. The findings on today’s scan should be reviewed alongside usual NHS care. This report does not replace a full clinical evaluation. Insight Health service is not liable for any undetected conditions or outcomes."),
+            'disclaimer'        => $this->text($data['disclaimer'] ?? ($isAbdominal
+                ? "Patient is advised to take this report provided by Insight Health Services if seeing GP with the above symptoms. \nThe general upper abdominal ultrasound scan has been performed with care and is intended to aid in monitoring your overall health. However, due to the inherent limitations of ultrasound, not all pathologies may be detected. The findings on today’s scan should be reviewed alongside usual NHS care. This report does not replace a full clinical evaluation. Insight Health service is not liable for any undetected conditions or outcomes."
+                : ($isTesticular
+                    ? "Patient is advised to take this report provided by Insight Health Services if seeing GP with the above symptoms. \nThe ultrasound scan has been performed with care and is intended to aid in monitoring your overall health. However, due to the inherent limitations of ultrasound, not all pathologies may be detected. The findings on today’s scan should be reviewed alongside usual NHS care. This report does not replace a full clinical evaluation. Insight Health service is not liable for any undetected conditions or outcomes."
+                    : "The pelvic ultrasound scan has been performed with care and is intended to aid in monitoring your overall health. However, due to the inherent limitations of ultrasound, not all pathologies may be detected. The findings on today’s scan should be reviewed alongside usual NHS care. This report does not replace a full clinical evaluation. Insight Health service is not liable for any undetected conditions or outcomes."))),
             'status'            => (string) ($report->status ?? 'Finalized'),
             'logoSrc'           => $this->imageDataUri('reports/letterhead.jpg'),
             'footerBg'          => $this->imageDataUri('reports/footer-band-clean.jpg'),

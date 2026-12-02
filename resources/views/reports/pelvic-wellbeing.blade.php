@@ -10,13 +10,12 @@
         margin: 0;
         padding: 0;
         font-family: Helvetica, Arial, sans-serif;
-        font-size: 10px;
+        font-size: 13px;
         color: #000;
+        line-height: 1.5;
     }
     .report {
         width: 100%;
-        border: 1px solid #000;
-        border-collapse: collapse;
     }
     .letterhead {
         display: block;
@@ -25,35 +24,62 @@
         margin: 0;
         padding: 0;
     }
-    .doc-title {
-        text-align: center;
-        font-weight: bold;
-        font-size: 14px;
-        padding: 6px 10px 5px 10px;
-        letter-spacing: 0.5px;
+    .content {
+        padding: 14px 26px 16px 26px;
     }
-    table.grid {
+    table.meta {
         width: 100%;
         border-collapse: collapse;
         table-layout: fixed;
     }
-    table.grid td {
-        border: 1px solid #000;
-        padding: 4px 6px;
-        vertical-align: middle;
-        font-size: 10px;
+    table.meta td {
+        border: none;
+        padding: 3px 6px 3px 0;
+        vertical-align: top;
+        font-size: 13px;
     }
-    td.lbl {
-        background-color: #e6deb4;
+    .meta-lbl {
         font-weight: bold;
-        white-space: nowrap;
     }
-    .verified {
-        border: 1px solid #000;
+    .doc-title {
         text-align: center;
         font-weight: bold;
-        padding: 4px;
-        font-size: 10px;
+        font-size: 16px;
+        margin: 14px 0 6px 0;
+        letter-spacing: 0.4px;
+    }
+    .decontamination-note {
+        font-size: 12px;
+        line-height: 1.45;
+        margin-bottom: 12px;
+    }
+    .section-block {
+        margin-bottom: 11px;
+    }
+    .section-label {
+        font-weight: bold;
+        margin-bottom: 3px;
+    }
+    .obstetric-row {
+        margin-bottom: 12px;
+        font-size: 13px;
+    }
+    .disclaimer {
+        margin-top: 12px;
+        margin-bottom: 14px;
+        font-size: 12px;
+        line-height: 1.45;
+    }
+    .signed-heading {
+        font-weight: bold;
+        font-size: 13px;
+        margin-bottom: 6px;
+    }
+    .verified {
+        text-align: center;
+        font-weight: bold;
+        margin-top: 14px;
+        font-size: 13px;
     }
     .footer-band {
         display: block;
@@ -78,131 +104,89 @@
     @include('reports.partials.header')
     @include('reports.partials.footer')
     <div class="report">
-
-        <div class="doc-title">{{ $v['title'] ?: 'PELVIC ULTRASOUND SCAN REPORT' }}</div>
-
-        {{-- Patient Information --}}
-        <table class="grid">
-            <colgroup>
-                <col style="width: 16%;">
-                <col style="width: 29%;">
-                <col style="width: 13%;">
-                <col style="width: 18%;">
-                <col style="width: 12%;">
-                <col style="width: 12%;">
-            </colgroup>
-            <tbody>
-                <tr>
-                    <td class="lbl">Patient Name</td>
-                    <td>{{ $v['patient_name'] }}</td>
-                    <td class="lbl">Date of Birth</td>
-                    <td>{{ $v['dob'] }}</td>
-                    <td class="lbl">Patient ID</td>
-                    <td>{{ $v['patient_id'] }}</td>
-                </tr>
-                <tr>
-                    <td class="lbl">Address</td>
-                    <td colspan="3">{{ $v['address'] }}</td>
-                    <td class="lbl">NHS No</td>
-                    <td>{{ $v['nhs_no'] }}</td>
-                </tr>
-                <tr>
-                    <td class="lbl">Study Description</td>
-                    <td>{{ $v['study_description'] }}</td>
-                    <td class="lbl">Study Date</td>
-                    <td>{{ $v['study_date'] }}</td>
-                    <td class="lbl">Referrer</td>
-                    <td>{{ $v['referrer'] }}</td>
-                </tr>
-            </tbody>
-        </table>
-
-        <div style="padding: 6px 10px 4px 10px;">
-            {{-- Decontamination and Consent --}}
-            <div style="padding: 6px 10px; background-color: #fafafa; border: 1px solid #000; font-size: 9.5px; line-height: 1.45;">
-                {{ $v['decontamination'] }}
-            </div>
-
-            {{-- Clinical Indication --}}
-            <table class="grid" style="margin-top: 6px;">
-                <tr>
-                    <td class="lbl" style="width: 18%;">Clinical Indication</td>
-                    <td style="width: 82%;">{{ $v['clinical_indication'] }}</td>
-                </tr>
-            </table>
-
-            {{-- Obstetric / Menstrual History --}}
-            <table class="grid" style="margin-top: 5px;">
+        <div class="content">
+            {{-- Patient Information --}}
+            <table class="meta">
                 <colgroup>
-                    <col style="width: 10%;">
-                    <col style="width: 33%;">
-                    <col style="width: 19%;">
-                    <col style="width: 19%;">
-                    <col style="width: 19%;">
-                </colgroup>
-                <tr>
-                    <td class="lbl">LMP</td>
-                    <td>{{ $v['lmp'] }}</td>
-                    <td style="text-align: center;">
-                        <span style="font-weight: bold;">[{{ !empty($v['para']) && $v['para'] !== 'No' ? 'X' : '&nbsp;&nbsp;' }}]</span> Para
-                    </td>
-                    <td style="text-align: center;">
-                        <span style="font-weight: bold;">[{{ !empty($v['normal_births']) && $v['normal_births'] !== 'No' ? 'X' : '&nbsp;&nbsp;' }}]</span> Normal births
-                    </td>
-                    <td style="text-align: center;">
-                        <span style="font-weight: bold;">[{{ !empty($v['cs']) && $v['cs'] !== 'No' ? 'X' : '&nbsp;&nbsp;' }}]</span> CS
-                    </td>
-                </tr>
-            </table>
-
-            {{-- Scan Findings --}}
-            <table class="grid" style="margin-top: 6px;">
-                <tr>
-                    <td class="lbl" style="width: 18%; vertical-align: top; padding-top: 8px;">Scan Findings</td>
-                    <td style="width: 82%; padding: 8px 10px; line-height: 1.55; min-height: 110px;">
-                        {!! nl2br(e($v['scan_findings'])) !!}
-                    </td>
-                </tr>
-            </table>
-
-            {{-- Impression --}}
-            <table class="grid" style="margin-top: 6px;">
-                <tr>
-                    <td class="lbl" style="width: 18%; vertical-align: top; padding-top: 8px;">Impression</td>
-                    <td style="width: 82%; padding: 8px 10px; line-height: 1.5; min-height: 40px;">
-                        {!! nl2br(e($v['impression'] ?: 'None noted.')) !!}
-                    </td>
-                </tr>
-            </table>
-
-            {{-- Disclaimer --}}
-            <div style="border: 1px solid #000; padding: 6px 10px; margin-top: 6px; font-size: 8.5px; line-height: 1.35; background-color: #fff; color: #222;">
-                {{ $v['disclaimer'] }}
-            </div>
-
-            {{-- Signatures --}}
-            <div style="font-weight: bold; font-size: 10px; margin-top: 6px; margin-bottom: 2px;">Reported &amp; Signed By –</div>
-            <table class="grid">
-                <colgroup>
-                    <col style="width: 16%;">
+                    <col style="width: 38%;">
                     <col style="width: 34%;">
-                    <col style="width: 16%;">
-                    <col style="width: 34%;">
+                    <col style="width: 28%;">
                 </colgroup>
                 <tbody>
                     <tr>
-                        <td class="lbl">Sonographer</td>
-                        <td>{{ $v['sonographer'] }}</td>
-                        <td class="lbl">Chaperone</td>
-                        <td>{{ $v['chaperone'] }}</td>
+                        <td><span class="meta-lbl">Patient Name :</span> {{ $v['patient_name'] }}</td>
+                        <td><span class="meta-lbl">Date of Birth :</span> {{ $v['dob'] }}</td>
+                        <td><span class="meta-lbl">Patient ID :</span> {{ $v['patient_id'] }}</td>
                     </tr>
                     <tr>
-                        <td class="verified" colspan="4">Electronically Verified: {{ $v['status'] }}</td>
+                        <td colspan="2"><span class="meta-lbl">Address :</span> {{ $v['address'] }}</td>
+                        <td><span class="meta-lbl">NHS No :</span> {{ $v['nhs_no'] }}</td>
+                    </tr>
+                    <tr>
+                        <td><span class="meta-lbl">Study Description :</span> {{ $v['study_description'] }}</td>
+                        <td><span class="meta-lbl">Study Date :</span> {{ $v['study_date'] }}</td>
+                        <td><span class="meta-lbl">Referrer :</span> {{ $v['referrer'] }}</td>
                     </tr>
                 </tbody>
             </table>
-        </div>
 
+            <div class="doc-title">{{ $v['title'] ?: 'PELVIC ULTRASOUND SCAN REPORT' }}</div>
+            <div class="decontamination-note">{{ $v['decontamination'] }}</div>
+
+            {{-- Clinical Indication --}}
+            <div class="section-block">
+                <div class="section-label">Clinical Indication :</div>
+                <div>{{ $v['clinical_indication'] }}</div>
+            </div>
+
+            {{-- Obstetric / Menstrual History --}}
+            @php
+                $obstetricItems = [];
+                if (!empty($v['para']) && $v['para'] !== 'No') $obstetricItems[] = 'Para';
+                if (!empty($v['normal_births']) && $v['normal_births'] !== 'No') $obstetricItems[] = 'Normal births';
+                if (!empty($v['cs']) && $v['cs'] !== 'No') $obstetricItems[] = 'CS';
+            @endphp
+            <div class="obstetric-row">
+                <span class="meta-lbl">LMP :</span> {{ $v['lmp'] }}
+                @foreach ($obstetricItems as $item)
+                    <span style="margin-left: 24px;">{{ $item }}</span>
+                @endforeach
+            </div>
+
+            {{-- Scan Findings --}}
+            <div class="section-block">
+                <div class="section-label">Scan Findings :</div>
+                <div>{!! nl2br(e($v['scan_findings'])) !!}</div>
+            </div>
+
+            {{-- Impression --}}
+            <div class="section-block">
+                <span class="section-label">Impression :</span>
+                {!! nl2br(e($v['impression'])) !!}
+            </div>
+
+            {{-- Disclaimer --}}
+            <div class="disclaimer">
+                {!! nl2br(e($v['disclaimer'])) !!}
+            </div>
+
+            {{-- Reported & Signed By --}}
+            <div class="signed-heading">Reported &amp; Signed By –</div>
+            <table class="meta">
+                <colgroup>
+                    <col style="width: 50%;">
+                    <col style="width: 50%;">
+                </colgroup>
+                <tbody>
+                    <tr>
+                        <td><span class="meta-lbl">Sonographer :</span> {{ $v['sonographer'] }}</td>
+                        <td><span class="meta-lbl">Chaperone :</span> {{ $v['chaperone'] }}</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <div class="verified">Electronically Verified: {{ $v['status'] }}</div>
+        </div>
     </div>
 </body>
 </html>
