@@ -511,17 +511,36 @@ class PatientController extends Controller
         $code = $patient->patient_code ?? ('PAT-' . str_pad($patient->id, 4, '0', STR_PAD_LEFT));
 
         $customerData = null;
+        $customerAddress = '';
         if ($patient->customer) {
             $c = $patient->customer;
             $cName = trim(($c->first_name ?? '') . ' ' . ($c->last_name ?? ''));
+            $customerAddress = collect([
+                $c->address_line_1,
+                $c->address_line_2,
+                $c->suburb,
+                $c->city,
+                $c->state,
+                $c->zip_code,
+                $c->country,
+            ])->map(fn($v) => trim((string) $v))->filter()->implode(', ');
             $customerData = [
                 'id' => $c->customer_code ?? ('CUST-' . str_pad($c->id, 4, '0', STR_PAD_LEFT)),
                 'rawId' => $c->id,
                 'name' => !empty($cName) ? $cName : 'Customer #' . $c->id,
                 'email' => $c->email,
                 'phone' => $c->phone ?? '',
+                'address' => $customerAddress,
             ];
         }
+        $rawPatientAddress = trim((string) ($patient->address ?? ''));
+        if (str_contains($rawPatientAddress, '~')) {
+            $rawPatientAddress = collect(explode('~', $rawPatientAddress))
+                ->map(fn($v) => trim($v))
+                ->filter()
+                ->implode(', ');
+        }
+        $resolvedAddress = $rawPatientAddress !== '' ? $rawPatientAddress : $customerAddress;
 
         $user = request()->user();
         $staff = $user ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first() : null;
@@ -618,7 +637,7 @@ class PatientController extends Controller
             'bloodGroup' => $patient->blood_group ?? '',
             'email' => $patient->email ?? ($patient->customer ? $patient->customer->email : ''),
             'phone' => $patient->phone ?? ($patient->customer ? $patient->customer->phone : ''),
-            'address' => $patient->address ?? '',
+            'address' => $resolvedAddress,
             'medical_history' => is_array($patient->medical_history) ? implode("\n", array_filter($patient->medical_history)) : ($patient->medical_history ?? ''),
             'allergies' => $patient->allergies ?? [],
             'emergency_contact' => is_array($patient->emergency_contact) ? ($patient->emergency_contact['notes'] ?? implode(', ', array_filter($patient->emergency_contact))) : ($patient->emergency_contact ?? ''),
