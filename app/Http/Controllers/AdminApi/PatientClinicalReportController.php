@@ -214,6 +214,7 @@ class PatientClinicalReportController extends Controller
         ]);
 
         $appointmentId = null;
+        $aptObj = null;
         if (!empty($validated['appointment_id'])) {
             $aptRaw = intval(preg_replace('/[^0-9]/', '', (string) $validated['appointment_id']));
             $aptObj = Appointment::where('patient_id', $patient->id)
@@ -286,6 +287,9 @@ class PatientClinicalReportController extends Controller
             $medicalFile->update([
                 'file_size' => Storage::disk('public')->size($relative),
             ]);
+            if ($aptObj && $aptObj->status !== 'Completed') {
+                $aptObj->update(['status' => 'Completed']);
+            }
         } catch (\Throwable $e) {
             Log::error('Clinical report PDF generation failed', [
                 'report_id' => $report->id,
@@ -324,7 +328,7 @@ class PatientClinicalReportController extends Controller
 
     public function pdf($patientId, $reportId, ClinicalReportPdfService $pdfService)
     {
-        $report = PatientClinicalReport::with('patient')
+        $report = PatientClinicalReport::with(['patient', 'appointment'])
             ->where('id', $reportId)
             ->orWhere('report_code', $reportId)
             ->firstOrFail();
@@ -333,6 +337,9 @@ class PatientClinicalReportController extends Controller
         if (!$path || !file_exists($path)) {
             $relative = $pdfService->generate($report);
             $path = Storage::disk('public')->path($relative);
+            if ($report->appointment && $report->appointment->status !== 'Completed') {
+                $report->appointment->update(['status' => 'Completed']);
+            }
         }
 
         return response()->file($path, [

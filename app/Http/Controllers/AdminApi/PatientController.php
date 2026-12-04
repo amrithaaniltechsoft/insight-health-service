@@ -594,13 +594,27 @@ class PatientController extends Controller
         $user = request()->user();
         $staff = $user ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first() : null;
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && $user->role === 'clinician');
+        $clinicianStaffId = $staff ? (int) $staff->id : 0;
 
         $patientApts = $patient->appointments ?? collect();
         if ($isClinician) {
-            $patientApts = $patientApts->where('staff_id', $staff ? $staff->id : 0);
+            $todayStr = date('Y-m-d');
+            $patientApts = $patientApts->filter(function ($apt) use ($clinicianStaffId, $todayStr) {
+                if ((int) $apt->staff_id === $clinicianStaffId) {
+                    return true;
+                }
+                $aptDate = $apt->appointment_date
+                    ? (is_string($apt->appointment_date) ? substr($apt->appointment_date, 0, 10) : $apt->appointment_date->format('Y-m-d'))
+                    : '';
+                $isPastDate = $aptDate !== '' && $aptDate < $todayStr;
+                $isFinalizedStatus = in_array($apt->status, ['Completed', 'Cancelled', 'No-Show'], true);
+                return $isPastDate || $isFinalizedStatus;
+            })->values();
+        } else {
+            $patientApts = $patientApts->values();
         }
 
-        $appointments = $patientApts->map(function($apt) {
+        $appointments = $patientApts->map(function($apt) use ($isClinician, $clinicianStaffId) {
             $serviceTitles = [];
             if (is_array($apt->service_ids) && count($apt->service_ids) > 0) {
                 $services = \App\Models\Service::whereIn('id', $apt->service_ids)->get();
@@ -620,9 +634,10 @@ class PatientController extends Controller
                 'status' => $apt->status,
                 'paymentStatus' => $apt->payment_status,
                 'clinician' => $apt->staff ? trim($apt->staff->first_name . ' ' . $apt->staff->last_name) : 'Unassigned',
+                'assigned_to_me' => $isClinician ? ((int) $apt->staff_id === $clinicianStaffId) : true,
                 'notes' => $apt->notes,
             ];
-        });
+        })->values();
 
         $clinicalNotes = ($patient->clinicalNotes ?? collect())->sortByDesc('id')->values()->map(function($note) {
             $clinicianName = $note->clinician_name;
@@ -643,6 +658,7 @@ class PatientController extends Controller
 
             return [
                 'id' => $note->id,
+                'clinician_id' => $note->clinician_id,
                 'appointment_id' => $note->appointment_id,
                 'created_at' => $note->created_at ? $note->created_at->format('Y-m-d') : date('Y-m-d'),
                 'clinician_name' => $clinicianName,
@@ -661,6 +677,7 @@ class PatientController extends Controller
         $medicalFiles = ($patient->medicalFiles ?? collect())->map(function($f) {
             return [
                 'id' => $f->id,
+                'appointment_id' => $f->appointment_id,
                 'title' => $f->title,
                 'file_name' => $f->file_name,
                 'file_type' => $f->file_type,

@@ -102,7 +102,7 @@ class ClinicalNoteController extends Controller
         ]);
     }
 
-    public function indexByPatient($patientId)
+    public function indexByPatient(Request $request, $patientId)
     {
         $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
 
@@ -112,12 +112,30 @@ class ClinicalNoteController extends Controller
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
 
+        $user = $request->user();
+        $staff = $user ? \App\Models\Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first() : null;
+        $isClinician = ($staff && $staff->role === 'clinician') || ($user && ($user->role ?? '') === 'clinician');
+
         $allergies = [];
         if ($patient->allergies) {
             $allergies = is_array($patient->allergies) ? $patient->allergies : json_decode($patient->allergies, true) ?? [];
         }
 
-        $latestAppointment = $patient->appointments ? $patient->appointments->last() : null;
+        $requestedAptId = trim((string) $request->query('appointment_id', ''));
+        $patientApts = $patient->appointments ?? collect();
+        $latestAppointment = null;
+        if ($requestedAptId !== '' && $requestedAptId !== 'NEW') {
+            $aptRaw = intval(preg_replace('/[^0-9]/', '', $requestedAptId));
+            $latestAppointment = $patientApts->first(function ($a) use ($requestedAptId, $aptRaw) {
+                return (string) $a->appointment_code === $requestedAptId || ($aptRaw > 0 && (int) $a->id === $aptRaw);
+            });
+        }
+        if (!$latestAppointment && $isClinician && $staff) {
+            $latestAppointment = $patientApts->where('staff_id', $staff->id)->last();
+        }
+        if (!$latestAppointment) {
+            $latestAppointment = $patientApts->last();
+        }
 
         $notes = ClinicalNote::where('patient_id', $patient->id)
             ->with(['clinician', 'appointment.staff', 'appointment.service'])
@@ -137,6 +155,7 @@ class ClinicalNoteController extends Controller
 
                 return [
                     'id' => $n->id,
+                    'clinician_id' => $n->clinician_id,
                     'appointment_id' => $n->appointment_id,
                     'date' => $n->created_at ? $n->created_at->format('Y-m-d') : '',
                     'author' => $authorName,
@@ -161,8 +180,12 @@ class ClinicalNoteController extends Controller
         $patientNote = $latestAppointment ? ($latestAppointment->notes ?? '') : '';
 
         $contextClinician = 'Dr. Marcus Thorne';
-        if ($latestAppointment && $latestAppointment->staff) {
+        if ($isClinician && $staff) {
+            $contextClinician = trim($staff->first_name . ' ' . $staff->last_name);
+        } elseif ($latestAppointment && $latestAppointment->staff) {
             $contextClinician = trim($latestAppointment->staff->first_name . ' ' . $latestAppointment->staff->last_name);
+        } elseif ($user && !empty($user->name)) {
+            $contextClinician = trim((string) $user->name);
         }
 
         return response()->json([
@@ -232,16 +255,20 @@ class ClinicalNoteController extends Controller
         $validated = $this->validatePatientNotePayload($request);
 
         $staffId = null;
+        $loggedInStaff = null;
+        $isLoggedClinician = false;
         if (auth()->check()) {
             $user = auth()->user();
             if (isset($user->staff_id) && $user->staff_id) {
                 $staffId = $user->staff_id;
+                $loggedInStaff = \App\Models\Staff::find($staffId);
             } else {
-                $staff = \App\Models\Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
-                if ($staff) {
-                    $staffId = $staff->id;
+                $loggedInStaff = \App\Models\Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
+                if ($loggedInStaff) {
+                    $staffId = $loggedInStaff->id;
                 }
             }
+            $isLoggedClinician = ($loggedInStaff && $loggedInStaff->role === 'clinician') || (($user->role ?? '') === 'clinician');
         }
 
         if (!$staffId) {
@@ -251,7 +278,12 @@ class ClinicalNoteController extends Controller
             }
         }
 
-        $clinicianNameInput = $validated['clinician_name'] ?? $request->input('author') ?? null;
+        $clinicianNameInput = null;
+        if ($isLoggedClinician && $loggedInStaff) {
+            $clinicianNameInput = trim($loggedInStaff->first_name . ' ' . $loggedInStaff->last_name);
+        } else {
+            $clinicianNameInput = $validated['clinician_name'] ?? $request->input('author') ?? null;
+        }
         if (empty($clinicianNameInput) && $staffId) {
             $stf = \App\Models\Staff::find($staffId);
             if ($stf) {
