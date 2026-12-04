@@ -13,6 +13,72 @@ use Carbon\Carbon;
 class NotificationService
 {
     /**
+     * Event types visible to clinicians: only appointments assigned to them,
+     * or their assigned appointments that were cancelled, rescheduled, or reassigned.
+     */
+    public const CLINICIAN_EVENT_TYPES = [
+        'appointment.assigned',
+        'appointment.cancelled',
+        'appointment.rescheduled',
+        'appointment.reassigned_clinician',
+        'appointment.reassigned',
+    ];
+
+    /**
+     * Scope an AdminNotification query to the given user's role.
+     */
+    public static function scopeForUser($query, ?User $user)
+    {
+        if (!$user) {
+            return $query;
+        }
+
+        $staff = Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
+        $role = $staff ? $staff->role : ($user->role ?? 'super_admin');
+
+        if ($role === 'clinician') {
+            return $query->where('user_id', $user->id)
+                ->whereIn('event_type', self::CLINICIAN_EVENT_TYPES);
+        }
+
+        if ($role === 'reception') {
+            return $query->where(function ($q) use ($user, $staff) {
+                $q->where('user_id', $user->id)
+                    ->orWhere(function ($sub) use ($staff) {
+                        $sub->whereNull('user_id');
+                        if ($staff && $staff->clinic_id) {
+                            $sub->where(function ($cq) use ($staff) {
+                                $cq->where('clinic_id', $staff->clinic_id)->orWhereNull('clinic_id');
+                            });
+                        }
+                    });
+            })
+            ->where('message', 'not like', 'You have been assigned to%')
+            ->where('message', 'not like', '%Your schedule slot is cleared%')
+            ->where(function ($q) {
+                $q->whereNotIn('event_type', ['appointment.assigned', 'appointment.reassigned_clinician', 'appointment.reassigned'])
+                    ->orWhereNull('event_type');
+            });
+        }
+
+        // Admin & Super Admin: see system/clinic alerts, but never personal clinician allotment alerts or reassignment notices
+        return $query->where(function ($q) use ($user) {
+            $q->where('user_id', $user->id)
+                ->orWhereNull('user_id');
+        })
+        ->where('message', 'not like', 'You have been assigned to%')
+        ->where('message', 'not like', '%Your schedule slot is cleared%')
+        ->where(function ($q) {
+            $q->whereNotIn('event_type', [
+                'appointment.assigned',
+                'appointment.reassigned_clinician',
+                'appointment.reassigned_reception',
+                'appointment.reassigned',
+            ])
+            ->orWhereNull('event_type');
+        });
+    }
+    /**
      * Resolve human-readable patient name from Appointment
      */
     public static function resolvePatientName(Appointment $appointment): string
@@ -172,7 +238,7 @@ class NotificationService
                     'clinic_id' => $appointment->clinic_id,
                     'actor_id' => $actorUserId,
                     'title' => "New Assigned Appointment: {$code}",
-                    'message' => "You have been assigned to {$patientName} for {$serviceTitle} on {$dateStr} at {$timeStr}.",
+                    'message' => "Appointment {$code} for patient {$patientName} ({$serviceTitle}) on {$dateStr} at {$timeStr} has been assigned to you.",
                     'type' => 'appointment',
                     'event_type' => 'appointment.assigned',
                     'priority' => 'high',
@@ -219,7 +285,7 @@ class NotificationService
                 'clinic_id' => $appointment->clinic_id,
                 'actor_id' => $actorUserId,
                 'title' => "Appointment Assigned: {$code}",
-                'message' => "You have been assigned to {$patientName} ({$serviceTitle}) on {$dateStr} at {$timeStr}.",
+                'message' => "Appointment {$code} for patient {$patientName} ({$serviceTitle}) on {$dateStr} at {$timeStr} has been assigned to you.",
                 'type' => 'appointment',
                 'event_type' => 'appointment.assigned',
                 'priority' => 'high',
