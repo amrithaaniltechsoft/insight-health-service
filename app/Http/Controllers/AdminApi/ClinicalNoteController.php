@@ -58,6 +58,11 @@ class ClinicalNoteController extends Controller
             $clinicianName = 'Dr. Marcus Thorne';
         }
 
+        $rawMedicalHistory = $patient ? $patient->medical_history : '';
+        $medicalNotes = is_array($rawMedicalHistory)
+            ? implode("\n", array_filter($rawMedicalHistory))
+            : ($rawMedicalHistory ?? '');
+
         return response()->json([
             'status' => 'success',
             'patientContext' => [
@@ -68,7 +73,7 @@ class ClinicalNoteController extends Controller
                 'service' => $appointment->service ? ($appointment->service->title ?? $appointment->service->service_name) : 'Ultrasound Scan',
                 'time' => $appointment->start_time ? date('g:i A', strtotime($appointment->start_time)) : '',
                 'clinician' => $clinicianName,
-                'medicalNotes' => $patient ? ($patient->medical_history ?? '') : '',
+                'medicalNotes' => $medicalNotes,
                 'internalStaffNote' => $note ? ($note->internal_notes ?? '') : ($appointment->internal_notes ?? ''),
                 'patientNote' => $appointment->notes ?? '',
                 'allergies' => $allergies,
@@ -132,6 +137,7 @@ class ClinicalNoteController extends Controller
 
                 return [
                     'id' => $n->id,
+                    'appointment_id' => $n->appointment_id,
                     'date' => $n->created_at ? $n->created_at->format('Y-m-d') : '',
                     'author' => $authorName,
                     'clinician_name' => $authorName,
@@ -147,7 +153,10 @@ class ClinicalNoteController extends Controller
                 ];
             });
 
-        $medicalNotes = $patient->medical_history ?? ($patient->customer ? $patient->customer->medical_history : '');
+        $rawMedicalHistory = $patient->medical_history ?? ($patient->customer ? $patient->customer->medical_history : '');
+        $medicalNotes = is_array($rawMedicalHistory)
+            ? implode("\n", array_filter($rawMedicalHistory))
+            : ($rawMedicalHistory ?? '');
         $internalStaffNote = $latestAppointment ? ($latestAppointment->internal_notes ?? '') : '';
         $patientNote = $latestAppointment ? ($latestAppointment->notes ?? '') : '';
 
@@ -176,16 +185,19 @@ class ClinicalNoteController extends Controller
         ]);
     }
 
-    public function storeForPatient(Request $request, $patientId)
+    private function findPatientByIdentifier($patientId): Patient
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
+        $rawId = intval(preg_replace('/[^0-9]/', '', (string) $patientId));
 
-        $patient = Patient::where('id', $patientId)
+        return Patient::where('id', $patientId)
             ->orWhere('id', $rawId)
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
+    }
 
-        $validated = $request->validate([
+    private function validatePatientNotePayload(Request $request): array
+    {
+        return $request->validate([
             'subjective' => 'nullable|string',
             'objective' => 'nullable|string',
             'assessment' => 'nullable|string',
@@ -197,6 +209,27 @@ class ClinicalNoteController extends Controller
             'appointment_id' => 'nullable',
             'clinician_name' => 'nullable|string',
         ]);
+    }
+
+    private function syncPatientClinicalMeta(Patient $patient, array $validated): void
+    {
+        $updateData = [];
+        if (array_key_exists('allergies', $validated)) {
+            $updateData['allergies'] = $validated['allergies'] ?? [];
+        }
+        if (array_key_exists('medicalNotes', $validated)) {
+            $mh = trim((string) ($validated['medicalNotes'] ?? ''));
+            $updateData['medical_history'] = $mh !== '' ? [$mh] : [];
+        }
+        if (!empty($updateData)) {
+            $patient->update($updateData);
+        }
+    }
+
+    public function storeForPatient(Request $request, $patientId)
+    {
+        $patient = $this->findPatientByIdentifier($patientId);
+        $validated = $this->validatePatientNotePayload($request);
 
         $staffId = null;
         if (auth()->check()) {
@@ -235,6 +268,15 @@ class ClinicalNoteController extends Controller
             $aptObj = Appointment::where('id', $validated['appointment_id'])->orWhere('id', $aptRaw)->orWhere('appointment_code', $validated['appointment_id'])->first();
             if ($aptObj) {
                 $aptId = $aptObj->id;
+                $existingForBooking = ClinicalNote::where('patient_id', $patient->id)
+                    ->where('appointment_id', $aptId)
+                    ->exists();
+                if ($existingForBooking) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'A clinical note already exists for this booking. Please update the existing note instead.',
+                    ], 422);
+                }
             }
         }
 
@@ -255,23 +297,51 @@ class ClinicalNoteController extends Controller
             'signed_at' => $isFinalizing ? Carbon::now() : null,
         ]);
 
-        // Update patient's allergies & medical_history if provided
-        $updateData = [];
-        if (isset($validated['allergies'])) {
-            $updateData['allergies'] = $validated['allergies'];
-        }
-        if (isset($validated['medicalNotes']) && !empty($validated['medicalNotes'])) {
-            $updateData['medical_history'] = $validated['medicalNotes'];
-        }
-        if (!empty($updateData)) {
-            $patient->update($updateData);
-        }
+        $this->syncPatientClinicalMeta($patient, $validated);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Clinical note signed and locked successfully',
             'data' => $note
         ], 201);
+    }
+
+    public function updateForPatient(Request $request, $patientId, $noteId)
+    {
+        $patient = $this->findPatientByIdentifier($patientId);
+        $rawNoteId = intval(preg_replace('/[^0-9]/', '', (string) $noteId));
+
+        $note = ClinicalNote::where('patient_id', $patient->id)
+            ->where(function ($q) use ($noteId, $rawNoteId) {
+                $q->where('id', $noteId);
+                if ($rawNoteId > 0) {
+                    $q->orWhere('id', $rawNoteId);
+                }
+            })
+            ->firstOrFail();
+
+        $validated = $this->validatePatientNotePayload($request);
+        $isFinalizing = ($validated['status'] ?? 'Finalized') === 'Finalized';
+
+        $note->update([
+            'clinician_name' => $validated['clinician_name'] ?? $note->clinician_name,
+            'subjective' => $validated['subjective'] ?? null,
+            'objective' => $validated['objective'] ?? null,
+            'assessment' => $validated['assessment'] ?? null,
+            'plan' => $validated['plan'] ?? null,
+            'internal_notes' => $validated['internalNotes'] ?? null,
+            'allergies' => $validated['allergies'] ?? $note->allergies ?? [],
+            'status' => $isFinalizing ? 'Finalized' : 'Draft',
+            'signed_at' => $isFinalizing ? Carbon::now() : $note->signed_at,
+        ]);
+
+        $this->syncPatientClinicalMeta($patient, $validated);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Clinical note updated successfully',
+            'data' => $note->fresh()
+        ]);
     }
 
     public function storeOrUpdate(Request $request, $appointmentId)

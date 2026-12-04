@@ -575,7 +575,7 @@ class PatientController extends Controller
             ];
         });
 
-        $clinicalNotes = ($patient->clinicalNotes ?? collect())->map(function($note) {
+        $clinicalNotes = ($patient->clinicalNotes ?? collect())->sortByDesc('id')->values()->map(function($note) {
             $clinicianName = $note->clinician_name;
             if (empty($clinicianName) && $note->clinician) {
                 $clinicianName = trim($note->clinician->first_name . ' ' . $note->clinician->last_name);
@@ -686,8 +686,8 @@ class PatientController extends Controller
         }
 
         if ($request->has('medical_history')) {
-            $mh = $request->input('medical_history');
-            $validated['medical_history'] = !empty($mh) ? [$mh] : null;
+            $mh = trim((string) ($request->input('medical_history') ?? ''));
+            $validated['medical_history'] = $mh !== '' ? [$mh] : [];
         }
 
         if ($request->has('allergies')) {

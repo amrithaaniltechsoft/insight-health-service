@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\AdminApi;
 
 use App\Http\Controllers\Controller;
+use App\Models\Appointment;
 use App\Models\Patient;
 use App\Models\PatientClinicalReport;
 use App\Models\PatientMedicalFile;
@@ -57,10 +58,8 @@ class PatientClinicalReportController extends Controller
     /**
      * Report-type options for the "Create Clinical Report" page.
      *
-     * Instead of dumping the whole service catalog, return only the services
-     * this patient actually booked (so the clinician reports the test that was
-     * performed) plus the services that already have a report, so those can be
-     * hidden and duplicates avoided.
+     * Tracks reports per booking (1 clinician report per booking) so repeat
+     * bookings for the same patient/service each get their own report.
      */
     public function reportOptions(Request $request, $patientId)
     {
@@ -72,7 +71,7 @@ class PatientClinicalReportController extends Controller
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
 
-        // Determine if the current user is a clinician and restrict to their assigned services.
+        // Determine if the current user is a clinician and restrict to their assigned bookings.
         $user = $request->user();
         $staff = null;
         if ($user) {
@@ -83,57 +82,113 @@ class PatientClinicalReportController extends Controller
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && isset($user->role) && $user->role === 'clinician');
         $clinicianStaffId = $staff ? $staff->id : null;
 
-        // Every service id referenced by the patient's appointments. Bookings
-        // may carry a single `service_id` and/or a `service_ids` array.
-        $serviceIds = [];
-        foreach ($patient->appointments as $apt) {
-            // If the current user is a clinician, only include services from appointments assigned to them.
-            if ($isClinician && $clinicianStaffId) {
-                if ((int) $apt->staff_id !== (int) $clinicianStaffId) {
-                    continue;
-                }
-            }
+        $existingReports = PatientClinicalReport::where('patient_id', $patient->id)->get();
+        $reportedAppointmentIds = $existingReports
+            ->pluck('appointment_id')
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
 
-            if (is_array($apt->service_ids)) {
-                foreach ($apt->service_ids as $sid) {
-                    $sid = intval($sid);
-                    if ($sid > 0) {
-                        $serviceIds[$sid] = true;
-                    }
-                }
-            }
-            if (!empty($apt->service_id)) {
-                $serviceIds[intval($apt->service_id)] = true;
-            }
-        }
-
-        $bookedServices = [];
-        if (!empty($serviceIds)) {
-            $bookedServices = Service::whereIn('id', array_keys($serviceIds))
-                ->get()
-                ->map(function ($s) {
-                    return [
-                        'id' => $s->id,
-                        // `report_type` is stored as the service_name, so keep
-                        // this the canonical value the picker should use.
-                        'service_name' => $s->service_name ?: $s->title,
-                        'title' => $s->title ?: $s->service_name,
-                    ];
-                })
-                ->values();
-        }
-
-        $reportedServices = PatientClinicalReport::where('patient_id', $patient->id)
+        $reportedServices = $existingReports
             ->pluck('report_type')
             ->filter()
             ->map(fn ($name) => trim($name))
             ->unique()
             ->values();
 
+        // Filter eligible appointments and gather all referenced service IDs in one batch.
+        $eligibleAppointments = collect($patient->appointments ?? [])
+            ->filter(function ($apt) use ($isClinician, $clinicianStaffId) {
+                if ($isClinician && $clinicianStaffId) {
+                    return (int) $apt->staff_id === (int) $clinicianStaffId;
+                }
+                return true;
+            })
+            ->sortByDesc('id')
+            ->values();
+
+        $allServiceIds = [];
+        foreach ($eligibleAppointments as $apt) {
+            if (is_array($apt->service_ids)) {
+                foreach ($apt->service_ids as $sid) {
+                    $sid = intval($sid);
+                    if ($sid > 0) {
+                        $allServiceIds[$sid] = true;
+                    }
+                }
+            }
+            if (!empty($apt->service_id)) {
+                $allServiceIds[intval($apt->service_id)] = true;
+            }
+        }
+
+        $servicesById = !empty($allServiceIds)
+            ? Service::whereIn('id', array_keys($allServiceIds))->get()->keyBy('id')
+            : collect();
+
+        $bookedBookings = [];
+        $pendingServiceIds = [];
+
+        foreach ($eligibleAppointments as $apt) {
+            $aptServiceIds = [];
+            if (is_array($apt->service_ids)) {
+                foreach ($apt->service_ids as $sid) {
+                    $sid = intval($sid);
+                    if ($sid > 0 && !in_array($sid, $aptServiceIds, true)) {
+                        $aptServiceIds[] = $sid;
+                    }
+                }
+            }
+            if (!empty($apt->service_id) && !in_array(intval($apt->service_id), $aptServiceIds, true)) {
+                array_unshift($aptServiceIds, intval($apt->service_id));
+            }
+
+            $hasReport = in_array((int) $apt->id, $reportedAppointmentIds, true);
+            $aptServices = [];
+            foreach ($aptServiceIds as $sid) {
+                $svc = $servicesById->get($sid);
+                if ($svc) {
+                    $aptServices[] = [
+                        'id' => $svc->id,
+                        'service_name' => $svc->service_name ?: $svc->title,
+                        'title' => $svc->title ?: $svc->service_name,
+                    ];
+                    if (!$hasReport) {
+                        $pendingServiceIds[$sid] = true;
+                    }
+                }
+            }
+
+            $bookedBookings[] = [
+                'appointment_id' => (int) $apt->id,
+                'appointment_code' => $apt->appointment_code ?: ('APT-' . $apt->id),
+                'appointment_date' => $apt->appointment_date ? (is_string($apt->appointment_date) ? $apt->appointment_date : $apt->appointment_date->format('Y-m-d')) : '',
+                'start_time' => $apt->start_time ? date('g:i A', strtotime($apt->start_time)) : '',
+                'services' => $aptServices,
+                'has_report' => $hasReport,
+            ];
+        }
+
+        $bookedServices = collect(array_keys($pendingServiceIds))
+            ->map(function ($sid) use ($servicesById) {
+                $s = $servicesById->get($sid);
+                return $s ? [
+                    'id' => $s->id,
+                    'service_name' => $s->service_name ?: $s->title,
+                    'title' => $s->title ?: $s->service_name,
+                ] : null;
+            })
+            ->filter()
+            ->values();
+
         return response()->json([
             'status' => 'success',
             'data' => [
+                'booked_bookings' => $bookedBookings,
                 'booked_services' => $bookedServices,
+                'reported_appointment_ids' => $reportedAppointmentIds,
                 'reported_services' => $reportedServices,
             ],
         ]);
@@ -158,17 +213,48 @@ class PatientClinicalReportController extends Controller
             'status' => 'nullable|string',
         ]);
 
+        $appointmentId = null;
+        if (!empty($validated['appointment_id'])) {
+            $aptRaw = intval(preg_replace('/[^0-9]/', '', (string) $validated['appointment_id']));
+            $aptObj = Appointment::where('patient_id', $patient->id)
+                ->where(function ($q) use ($validated, $aptRaw) {
+                    $q->where('appointment_code', $validated['appointment_id']);
+                    if ($aptRaw > 0) {
+                        $q->orWhere('id', $aptRaw);
+                    }
+                })
+                ->first();
+
+            if ($aptObj) {
+                $appointmentId = $aptObj->id;
+                $alreadyReported = PatientClinicalReport::where('patient_id', $patient->id)
+                    ->where('appointment_id', $appointmentId)
+                    ->exists();
+                if ($alreadyReported) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'A clinician report already exists for this booking.',
+                    ], 422);
+                }
+            }
+        }
+
         $staffId = null;
         if (auth()->check()) {
             $user = auth()->user();
-            if (isset($user->staff_id)) {
+            if (isset($user->staff_id) && $user->staff_id) {
                 $staffId = $user->staff_id;
+            } else {
+                $staff = \App\Models\Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
+                if ($staff) {
+                    $staffId = $staff->id;
+                }
             }
         }
 
         $report = PatientClinicalReport::create([
             'patient_id' => $patient->id,
-            'appointment_id' => !empty($validated['appointment_id']) ? intval(preg_replace('/[^0-9]/', '', $validated['appointment_id'])) : null,
+            'appointment_id' => $appointmentId,
             'clinician_id' => $staffId,
             'report_type' => $validated['report_type'],
             'display_title' => $validated['display_title'],

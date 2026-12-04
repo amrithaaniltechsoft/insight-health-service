@@ -69,6 +69,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/clinical-notes/{appointmentId}', [AdminApi\ClinicalNoteController::class, 'storeOrUpdate']);
     Route::get('/patients/{patientId}/clinical-notes', [AdminApi\ClinicalNoteController::class, 'indexByPatient']);
     Route::post('/patients/{patientId}/clinical-notes', [AdminApi\ClinicalNoteController::class, 'storeForPatient']);
+    Route::put('/patients/{patientId}/clinical-notes/{noteId}', [AdminApi\ClinicalNoteController::class, 'updateForPatient']);
 
     // Staff Directory & Roster
     Route::get('/staff', [AdminApi\StaffController::class, 'index']);
