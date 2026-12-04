@@ -71,6 +71,7 @@ class PatientController extends Controller
                     'gender' => $p->gender ?? 'Other',
                     'email' => $p->email,
                     'phone' => $p->phone,
+                    'allergies' => $p->allergies ?? [],
                 ];
             })
         ]);
@@ -137,9 +138,45 @@ class PatientController extends Controller
                     'phone' => $p->phone ?? '',
                     'dob' => $p->dob ? (is_string($p->dob) ? $p->dob : $p->dob->format('Y-m-d')) : '',
                     'gender' => $p->gender ?? 'Other',
+                    'allergies' => $p->allergies ?? [],
                 ];
             })
         ]);
+    }
+
+    private function buildAddressString(array $data): ?string
+    {
+        $direct = trim((string) ($data['address'] ?? ''));
+        if ($direct !== '') {
+            return $direct;
+        }
+
+        $parts = array_values(array_filter(array_map(
+            fn ($v) => trim((string) $v),
+            [
+                $data['address_line_1'] ?? null,
+                $data['address_line_2'] ?? null,
+                $data['suburb'] ?? null,
+                $data['city'] ?? null,
+                $data['state'] ?? null,
+                $data['zip_code'] ?? null,
+                $data['country'] ?? null,
+            ]
+        )));
+
+        return !empty($parts) ? implode(', ', $parts) : null;
+    }
+
+    private function parseAllergiesInput($rawAllergies): array
+    {
+        if (is_array($rawAllergies)) {
+            return array_values(array_filter(array_map('trim', $rawAllergies)));
+        }
+        if (is_string($rawAllergies)) {
+            return array_values(array_filter(array_map('trim', explode(',', $rawAllergies))));
+        }
+
+        return [];
     }
 
     public function createUnderCustomer(Request $request)
@@ -153,9 +190,21 @@ class PatientController extends Controller
             'email' => 'nullable|email',
             'phone' => 'nullable|string',
             'relationship' => 'nullable|string',
+            'allergies' => 'nullable',
+            'medical_history' => 'nullable|string',
+            'address' => 'nullable|string',
+            'address_line_1' => 'nullable|string',
+            'address_line_2' => 'nullable|string',
+            'suburb' => 'nullable|string',
+            'city' => 'nullable|string',
+            'state' => 'nullable|string',
+            'zip_code' => 'nullable|string',
+            'country' => 'nullable|string',
         ]);
 
         $code = Patient::generateNextPatientCode();
+        $resolvedAddress = $this->buildAddressString($validated);
+        $parsedAllergies = $this->parseAllergiesInput($request->input('allergies'));
 
         $patient = Patient::create([
             'patient_code' => $code,
@@ -166,6 +215,9 @@ class PatientController extends Controller
             'gender' => $validated['gender'] ?? 'Other',
             'email' => $validated['email'] ?? null,
             'phone' => $validated['phone'] ?? null,
+            'address' => $resolvedAddress,
+            'allergies' => !empty($parsedAllergies) ? $parsedAllergies : [],
+            'medical_history' => !empty($validated['medical_history']) ? [$validated['medical_history']] : null,
             'status' => 'active',
         ]);
 
@@ -182,6 +234,8 @@ class PatientController extends Controller
                 'phone' => $patient->phone,
                 'dob' => $patient->dob ? (is_string($patient->dob) ? $patient->dob : $patient->dob->format('Y-m-d')) : '',
                 'gender' => $patient->gender,
+                'address' => $patient->address ?? '',
+                'allergies' => $patient->allergies ?? [],
             ]
         ], 201);
     }
@@ -204,10 +258,12 @@ class PatientController extends Controller
             'zip_code' => 'nullable|string',
             'country' => 'nullable|string',
             'emergency_contact' => 'nullable|string',
+            'allergies' => 'nullable',
             'medical_history' => 'nullable|string',
         ]);
 
         $custCode = Customer::generateNextCustomerCode();
+        $parsedAllergies = $this->parseAllergiesInput($request->input('allergies'));
 
         $customer = Customer::create([
             'customer_code' => $custCode,
@@ -231,15 +287,6 @@ class PatientController extends Controller
         ]);
 
         $patCode = Patient::generateNextPatientCode();
-        $addressParts = array_filter([
-            $validated['address_line_1'] ?? null,
-            $validated['address_line_2'] ?? null,
-            $validated['suburb'] ?? null,
-            $validated['city'] ?? null,
-            $validated['state'] ?? null,
-            $validated['zip_code'] ?? null,
-            $validated['country'] ?? null,
-        ]);
 
         $patient = Patient::create([
             'patient_code' => $patCode,
@@ -251,8 +298,9 @@ class PatientController extends Controller
             'gender' => $validated['gender'] ?? 'Other',
             'email' => $validated['email'],
             'phone' => $validated['phone'] ?? null,
-            'address' => !empty($addressParts) ? implode(', ', $addressParts) : null,
+            'address' => $this->buildAddressString($validated),
             'emergency_contact' => !empty($validated['emergency_contact']) ? ['notes' => $validated['emergency_contact']] : null,
+            'allergies' => !empty($parsedAllergies) ? $parsedAllergies : [],
             'medical_history' => !empty($validated['medical_history']) ? [$validated['medical_history']] : null,
             'status' => 'active',
         ]);
@@ -271,6 +319,7 @@ class PatientController extends Controller
                 'phone' => $patient->phone,
                 'dob' => $patient->dob ? (is_string($patient->dob) ? $patient->dob : $patient->dob->format('Y-m-d')) : '',
                 'gender' => $patient->gender,
+                'allergies' => $patient->allergies ?? [],
             ]
         ], 201);
     }
@@ -691,10 +740,7 @@ class PatientController extends Controller
         }
 
         if ($request->has('allergies')) {
-            $rawAllergies = $request->input('allergies');
-            if (is_string($rawAllergies)) {
-                $validated['allergies'] = array_values(array_filter(array_map('trim', explode(',', $rawAllergies))));
-            }
+            $validated['allergies'] = $this->parseAllergiesInput($request->input('allergies'));
         }
 
         $data = array_filter($validated, function($v) {
