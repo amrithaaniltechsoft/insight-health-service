@@ -14,6 +14,9 @@ class ClinicSetting extends Model
     protected $fillable = [
         'opening_time',
         'closing_time',
+        'lunch_start_time',
+        'lunch_end_time',
+        'working_days',
         'public_holidays',
         'same_day_booking',
         'cancellation_deadline_hours',
@@ -24,5 +27,6 @@ class ClinicSetting extends Model
 
     protected $casts = [
         'cancellation_deadline_hours' => 'integer',
+        'working_days' => 'array',
     ];
 }

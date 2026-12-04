@@ -396,6 +396,10 @@ class AppointmentController extends Controller
         // Format start_time to HH:i:s for MySQL TIME column compatibility
         $startTimeFormatted = date('H:i:s', strtotime($validated['start_time']));
 
+        if ($scheduleError = $this->validateClinicSchedule($validated['appointment_date'], $startTimeFormatted)) {
+            return response()->json(['message' => $scheduleError], 422);
+        }
+
         $code = Appointment::generateNextAppointmentCode();
 
         // Calculate appointment service total price
@@ -634,6 +638,13 @@ class AppointmentController extends Controller
         }
 
         if (!empty($updateData)) {
+            $targetDate = $updateData['appointment_date'] ?? $oldDate;
+            $targetTime = $updateData['start_time'] ?? $oldTime;
+            if (isset($updateData['appointment_date']) || isset($updateData['start_time'])) {
+                if ($scheduleError = $this->validateClinicSchedule((string)$targetDate, (string)$targetTime)) {
+                    return response()->json(['message' => $scheduleError], 422);
+                }
+            }
             $appointment->update($updateData);
         }
 
@@ -899,6 +910,79 @@ class AppointmentController extends Controller
     /**
      * Record a payment against an appointment (Pay Now action).
      */
+    /**
+     * Validate that an appointment date/time does not fall on a clinic public holiday
+     * or within the configured lunch break window.
+     */
+    private function validateClinicSchedule(?string $date, ?string $startTime): ?string
+    {
+        $settings = \App\Models\ClinicSetting::first();
+        if (!$settings) {
+            return null;
+        }
+
+        if ($date && is_array($settings->working_days)) {
+            try {
+                $dayName = strtolower(\Carbon\Carbon::parse($date)->format('l'));
+                $allowedDays = array_map('strtolower', $settings->working_days);
+                if (!in_array($dayName, $allowedDays, true)) {
+                    $displayDay = \Carbon\Carbon::parse($date)->format('l');
+                    return "Clinic is closed on {$displayDay}s. Please select a working day.";
+                }
+            } catch (\Throwable $e) {
+                // ignore invalid date parse
+            }
+        }
+
+        if ($date && !empty($settings->public_holidays)) {
+            try {
+                $targetDate = \Carbon\Carbon::parse($date)->format('Y-m-d');
+                $targetDayMonth = \Carbon\Carbon::parse($date)->format('d M');
+            } catch (\Throwable $e) {
+                $targetDate = trim($date);
+                $targetDayMonth = '';
+            }
+
+            $holidays = preg_split('/[\r\n,]+/', (string)$settings->public_holidays) ?: [];
+            foreach ($holidays as $h) {
+                $h = trim($h);
+                if ($h === '') continue;
+                try {
+                    $parsed = \Carbon\Carbon::parse($h);
+                    if ($parsed->format('Y-m-d') === $targetDate) {
+                        return "Bookings are not allowed on public holidays ({$targetDate}).";
+                    }
+                    // Handle legacy day-month entries like "25 Dec"
+                    if (!preg_match('/\d{4}/', $h) && $targetDayMonth !== '' && strcasecmp($parsed->format('d M'), $targetDayMonth) === 0) {
+                        return "Bookings are not allowed on public holidays ({$targetDate}).";
+                    }
+                } catch (\Throwable $e) {
+                    if ($h === $targetDate) {
+                        return "Bookings are not allowed on public holidays ({$targetDate}).";
+                    }
+                }
+            }
+        }
+
+        if ($startTime && !empty($settings->lunch_start_time) && !empty($settings->lunch_end_time)) {
+            $slotTs = strtotime($startTime);
+            $lunchStartTs = strtotime($settings->lunch_start_time);
+            $lunchEndTs = strtotime($settings->lunch_end_time);
+
+            if ($slotTs !== false && $lunchStartTs !== false && $lunchEndTs !== false && $lunchEndTs > $lunchStartTs) {
+                $slotMinutes = ((int)date('H', $slotTs)) * 60 + (int)date('i', $slotTs);
+                $lunchStartMin = ((int)date('H', $lunchStartTs)) * 60 + (int)date('i', $lunchStartTs);
+                $lunchEndMin = ((int)date('H', $lunchEndTs)) * 60 + (int)date('i', $lunchEndTs);
+
+                if ($slotMinutes >= $lunchStartMin && $slotMinutes < $lunchEndMin) {
+                    return "Selected time falls within the clinic lunch break ({$settings->lunch_start_time} - {$settings->lunch_end_time}).";
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function pay(Request $request, $id)
     {
         $appointment = Appointment::where(function ($q) use ($id) {

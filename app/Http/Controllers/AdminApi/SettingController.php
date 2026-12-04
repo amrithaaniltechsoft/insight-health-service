@@ -19,6 +19,7 @@ class SettingController extends Controller
             $settings = ClinicSetting::create([
                 'opening_time' => '09:00',
                 'closing_time' => '17:00',
+                'working_days' => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
                 'public_holidays' => '25 Dec, 01 Jan',
                 'same_day_booking' => 'Allowed (Up to 2 hrs before)',
                 'cancellation_deadline_hours' => 24,
@@ -42,6 +43,10 @@ class SettingController extends Controller
         $validated = $request->validate([
             'opening_time' => 'nullable|string',
             'closing_time' => 'nullable|string',
+            'lunch_start_time' => 'nullable|string',
+            'lunch_end_time' => 'nullable|string',
+            'working_days' => 'nullable|array',
+            'working_days.*' => 'string|in:monday,tuesday,wednesday,thursday,friday,saturday,sunday',
             'public_holidays' => 'nullable|string',
             'same_day_booking' => 'nullable|string',
             'cancellation_deadline_hours' => 'nullable|integer|min:0',
