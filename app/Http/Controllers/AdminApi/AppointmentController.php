@@ -18,6 +18,8 @@ class AppointmentController extends Controller
 {
     public function index(Request $request)
     {
+        Appointment::syncOverdueNoShows();
+
         $query = Appointment::with(['patient.customer', 'service', 'staff', 'clinic', 'payments.transactions']);
 
         // Clinician authorization: a clinician can strictly ONLY see appointments allotted directly to them
@@ -545,6 +547,12 @@ class AppointmentController extends Controller
 
         // Capture previous state for delta detection
         $oldStatus = $appointment->status;
+        if ($oldStatus === 'Completed') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Completed appointments cannot be modified.',
+            ], 422);
+        }
         $oldStaffId = $appointment->staff_id;
         $oldDate = $appointment->appointment_date ? (is_string($appointment->appointment_date) ? $appointment->appointment_date : $appointment->appointment_date->format('Y-m-d')) : '';
         $oldTime = $appointment->start_time;
@@ -638,10 +646,32 @@ class AppointmentController extends Controller
         }
 
         if (!empty($updateData)) {
-            $targetDate = $updateData['appointment_date'] ?? $oldDate;
-            $targetTime = $updateData['start_time'] ?? $oldTime;
+            $targetDate = (string)($updateData['appointment_date'] ?? $oldDate);
+            $targetTime = (string)($updateData['start_time'] ?? $oldTime);
+
+            // If reverting a No-Show appointment back to Scheduled, a new valid date and time are mandatory
+            if ($oldStatus === 'No-Show' && ($updateData['status'] ?? null) === 'Scheduled') {
+                if (empty($updateData['appointment_date']) || empty($updateData['start_time'])) {
+                    return response()->json([
+                        'message' => 'Please select a new date and time before reverting a No-Show appointment to Scheduled.',
+                    ], 422);
+                }
+                $newDateNormalized = Carbon::parse($targetDate)->toDateString();
+                $oldDateNormalized = $oldDate ? Carbon::parse($oldDate)->toDateString() : '';
+                if ($newDateNormalized < Carbon::today()->toDateString()) {
+                    return response()->json([
+                        'message' => 'New appointment date cannot be in the past.',
+                    ], 422);
+                }
+                if ($newDateNormalized === $oldDateNormalized && $targetTime === $oldTime) {
+                    return response()->json([
+                        'message' => 'Please select a new date or time slot when reverting a No-Show appointment to Scheduled.',
+                    ], 422);
+                }
+            }
+
             if (isset($updateData['appointment_date']) || isset($updateData['start_time'])) {
-                if ($scheduleError = $this->validateClinicSchedule((string)$targetDate, (string)$targetTime)) {
+                if ($scheduleError = $this->validateClinicSchedule($targetDate, $targetTime)) {
                     return response()->json(['message' => $scheduleError], 422);
                 }
             }
@@ -736,6 +766,8 @@ class AppointmentController extends Controller
 
     public function calendar(Request $request)
     {
+        Appointment::syncOverdueNoShows();
+
         $user = $request->user();
         $staff = $user
             ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first()

@@ -30,6 +30,18 @@ class Appointment extends Model
         'service_ids' => 'array',
     ];
 
+    /**
+     * Automatically mark appointments as No-Show if 2 or more days have passed
+     * since the appointment date and they are still not Completed, Cancelled, or No-Show.
+     */
+    public static function syncOverdueNoShows(): void
+    {
+        $cutoffDate = \Carbon\Carbon::today()->subDays(2)->toDateString();
+        static::where('appointment_date', '<=', $cutoffDate)
+            ->whereNotIn('status', ['Completed', 'Cancelled', 'No-Show'])
+            ->update(['status' => 'No-Show']);
+    }
+
     protected static function booted()
     {
         static::creating(function ($appointment) {

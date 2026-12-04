@@ -17,6 +17,8 @@ class OverviewController extends Controller
 {
     public function stats(Request $request)
     {
+        Appointment::syncOverdueNoShows();
+
         $today = Carbon::today();
         $todayStr = $today->toDateString();
         $startOfWeek = Carbon::now()->startOfWeek();
