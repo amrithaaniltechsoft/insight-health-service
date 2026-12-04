@@ -36,6 +36,8 @@ class StaffController extends Controller
                 'status' => $s->status ?? 'active',
                 'availability' => $s->availability ?? 'available',
                 'max_slots_per_day' => $s->max_slots_per_day ?? 10,
+                'unavailable_dates' => $s->unavailable_dates ?? [],
+                'partial_leaves' => $s->partial_leaves ?? [],
             ];
         });
 
@@ -135,11 +137,25 @@ class StaffController extends Controller
             'status' => 'nullable|string',
             'availability' => 'nullable|in:available,unavailable',
             'max_slots_per_day' => 'nullable|integer|min:1|max:500',
+            'unavailable_dates' => 'nullable|array',
+            'unavailable_dates.*' => 'string',
+            'partial_leaves' => 'nullable|array',
+            'partial_leaves.*.date' => 'required|date',
+            'partial_leaves.*.available_from' => 'required|string',
+            'partial_leaves.*.available_to' => 'required|string',
         ]);
 
         $data = array_filter($validated, function($v) {
             return !is_null($v);
         });
+
+        // Explicitly allow clearing unavailable_dates or partial_leaves to []
+        if ($request->has('unavailable_dates')) {
+            $data['unavailable_dates'] = $validated['unavailable_dates'] ?? [];
+        }
+        if ($request->has('partial_leaves')) {
+            $data['partial_leaves'] = $validated['partial_leaves'] ?? [];
+        }
 
         // The daily cap is required (no "unlimited"); default to 10 when absent.
         if ($request->has('max_slots_per_day')) {

@@ -398,7 +398,7 @@ class AppointmentController extends Controller
         // Format start_time to HH:i:s for MySQL TIME column compatibility
         $startTimeFormatted = date('H:i:s', strtotime($validated['start_time']));
 
-        if ($scheduleError = $this->validateClinicSchedule($validated['appointment_date'], $startTimeFormatted)) {
+        if ($scheduleError = $this->validateClinicSchedule($validated['appointment_date'], $startTimeFormatted, $staffId ? (int)$staffId : null)) {
             return response()->json(['message' => $scheduleError], 422);
         }
 
@@ -670,8 +670,9 @@ class AppointmentController extends Controller
                 }
             }
 
-            if (isset($updateData['appointment_date']) || isset($updateData['start_time'])) {
-                if ($scheduleError = $this->validateClinicSchedule($targetDate, $targetTime)) {
+            if (isset($updateData['appointment_date']) || isset($updateData['start_time']) || isset($updateData['staff_id'])) {
+                $targetStaffId = $updateData['staff_id'] ?? $oldStaffId;
+                if ($scheduleError = $this->validateClinicSchedule($targetDate, $targetTime, $targetStaffId ? (int)$targetStaffId : null)) {
                     return response()->json(['message' => $scheduleError], 422);
                 }
             }
@@ -943,11 +944,33 @@ class AppointmentController extends Controller
      * Record a payment against an appointment (Pay Now action).
      */
     /**
-     * Validate that an appointment date/time does not fall on a clinic public holiday
-     * or within the configured lunch break window.
+     * Validate that an appointment date/time does not fall on a clinic public holiday,
+     * non-working day, clinic lunch break, or clinician unavailable/partial-leave window.
      */
-    private function validateClinicSchedule(?string $date, ?string $startTime): ?string
+    private function validateClinicSchedule(?string $date, ?string $startTime, ?int $staffId = null): ?string
     {
+        if ($staffId && $date) {
+            $clinician = Staff::find($staffId);
+            if ($clinician) {
+                if ($clinician->isUnavailableOnDate($date)) {
+                    return "The selected clinician is unavailable on {$date}.";
+                }
+                if ($startTime && ($partial = $clinician->getPartialLeaveForDate($date))) {
+                    $slotTs = strtotime($startTime);
+                    $fromTs = strtotime($partial['available_from'] ?? '');
+                    $toTs = strtotime($partial['available_to'] ?? '');
+                    if ($slotTs !== false && $fromTs !== false && $toTs !== false && $toTs > $fromTs) {
+                        $slotMin = ((int)date('H', $slotTs)) * 60 + (int)date('i', $slotTs);
+                        $fromMin = ((int)date('H', $fromTs)) * 60 + (int)date('i', $fromTs);
+                        $toMin = ((int)date('H', $toTs)) * 60 + (int)date('i', $toTs);
+                        if ($slotMin < $fromMin || $slotMin >= $toMin) {
+                            return "The selected clinician is only available from {$partial['available_from']} to {$partial['available_to']} on {$date}.";
+                        }
+                    }
+                }
+            }
+        }
+
         $settings = \App\Models\ClinicSetting::first();
         if (!$settings) {
             return null;
