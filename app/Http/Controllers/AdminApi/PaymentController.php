@@ -243,8 +243,14 @@ class PaymentController extends Controller
             ]);
 
             if ($payment->appointment_id) {
-                Appointment::where('id', $payment->appointment_id)
-                    ->update(['payment_status' => $newStatus]);
+                $aptUpdate = ['payment_status' => $newStatus];
+                $linkedApt = Appointment::find($payment->appointment_id);
+                if ($linkedApt && $additionalPaid > 0 && $linkedApt->status === 'Scheduled') {
+                    $aptUpdate['status'] = 'Confirmed';
+                }
+                if ($linkedApt) {
+                    $linkedApt->update($aptUpdate);
+                }
             }
 
             // Record this specific payment installment
@@ -309,7 +315,11 @@ class PaymentController extends Controller
         ]);
 
         if ($appointment) {
-            $appointment->update(['payment_status' => $status]);
+            $aptUpdate = ['payment_status' => $status];
+            if ($additionalPaid > 0 && $appointment->status === 'Scheduled') {
+                $aptUpdate['status'] = 'Confirmed';
+            }
+            $appointment->update($aptUpdate);
         }
 
         if ($additionalPaid > 0) {

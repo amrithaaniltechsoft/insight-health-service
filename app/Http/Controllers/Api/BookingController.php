@@ -910,7 +910,7 @@ class BookingController extends Controller
                 'appointment_date' => $appointmentDate,
                 'start_time'       => $startTime,
                 'notes'            => $notes,
-                'status'           => 'Scheduled',
+                'status'           => $recordPayment ? 'Confirmed' : 'Scheduled',
                 'payment_status'   => $recordPayment ? 'Paid' : 'Pending',
                 'source'           => 'web_frontend',
             ]);
@@ -1061,8 +1061,15 @@ class BookingController extends Controller
             ]);
         }
 
+        $aptUpdate = [];
         if ($appointment->payment_status !== $status) {
-            $appointment->update(['payment_status' => $status]);
+            $aptUpdate['payment_status'] = $status;
+        }
+        if ($numericAmount > 0 && $appointment->status === 'Scheduled') {
+            $aptUpdate['status'] = 'Confirmed';
+        }
+        if (!empty($aptUpdate)) {
+            $appointment->update($aptUpdate);
         }
 
         return $payment;

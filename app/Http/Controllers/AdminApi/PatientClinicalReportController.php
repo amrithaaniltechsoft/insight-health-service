@@ -83,13 +83,9 @@ class PatientClinicalReportController extends Controller
         $clinicianStaffId = $staff ? $staff->id : null;
 
         $existingReports = PatientClinicalReport::where('patient_id', $patient->id)->get();
-        $reportedAppointmentIds = $existingReports
-            ->pluck('appointment_id')
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        $reportsByAptId = $existingReports
+            ->filter(fn ($r) => !empty($r->appointment_id))
+            ->groupBy(fn ($r) => (int) $r->appointment_id);
 
         $reportedServices = $existingReports
             ->pluck('report_type')
@@ -129,33 +125,36 @@ class PatientClinicalReportController extends Controller
             : collect();
 
         $bookedBookings = [];
+        $reportedAppointmentIds = [];
         $pendingServiceIds = [];
 
         foreach ($eligibleAppointments as $apt) {
-            $aptServiceIds = [];
-            if (is_array($apt->service_ids)) {
-                foreach ($apt->service_ids as $sid) {
-                    $sid = intval($sid);
-                    if ($sid > 0 && !in_array($sid, $aptServiceIds, true)) {
-                        $aptServiceIds[] = $sid;
-                    }
-                }
-            }
-            if (!empty($apt->service_id) && !in_array(intval($apt->service_id), $aptServiceIds, true)) {
-                array_unshift($aptServiceIds, intval($apt->service_id));
+            $aptServiceIds = $this->extractAppointmentServiceIds($apt);
+            $aptReports = $reportsByAptId->get((int) $apt->id, collect());
+            $aptReportedNames = $aptReports
+                ->pluck('report_type')
+                ->filter()
+                ->map(fn ($name) => trim((string) $name))
+                ->unique()
+                ->values()
+                ->all();
+
+            $hasReport = $this->areAllAppointmentServicesReported($apt, $aptReports, $servicesById);
+            if ($hasReport) {
+                $reportedAppointmentIds[] = (int) $apt->id;
             }
 
-            $hasReport = in_array((int) $apt->id, $reportedAppointmentIds, true);
             $aptServices = [];
             foreach ($aptServiceIds as $sid) {
                 $svc = $servicesById->get($sid);
                 if ($svc) {
-                    $aptServices[] = [
+                    $svcItem = [
                         'id' => $svc->id,
                         'service_name' => $svc->service_name ?: $svc->title,
                         'title' => $svc->title ?: $svc->service_name,
                     ];
-                    if (!$hasReport) {
+                    $aptServices[] = $svcItem;
+                    if (!$this->isServiceReportedForAppointment($svc, $aptReports)) {
                         $pendingServiceIds[$sid] = true;
                     }
                 }
@@ -167,6 +166,7 @@ class PatientClinicalReportController extends Controller
                 'appointment_date' => $apt->appointment_date ? (is_string($apt->appointment_date) ? $apt->appointment_date : $apt->appointment_date->format('Y-m-d')) : '',
                 'start_time' => $apt->start_time ? date('g:i A', strtotime($apt->start_time)) : '',
                 'services' => $aptServices,
+                'reported_services' => $aptReportedNames,
                 'has_report' => $hasReport,
             ];
         }
@@ -228,13 +228,15 @@ class PatientClinicalReportController extends Controller
 
             if ($aptObj) {
                 $appointmentId = $aptObj->id;
+                $targetType = strtolower(trim((string) $validated['report_type']));
                 $alreadyReported = PatientClinicalReport::where('patient_id', $patient->id)
                     ->where('appointment_id', $appointmentId)
-                    ->exists();
+                    ->get()
+                    ->contains(fn ($r) => strtolower(trim((string) $r->report_type)) === $targetType);
                 if ($alreadyReported) {
                     return response()->json([
                         'status' => 'error',
-                        'message' => 'A clinician report already exists for this booking.',
+                        'message' => 'A clinician report for this scan/service already exists on this booking.',
                     ], 422);
                 }
             }
@@ -282,13 +284,18 @@ class PatientClinicalReportController extends Controller
 
         // Render the PDF now so it is ready to stream later ("call pdf").
         // A failure here must never lose the saved report.
+        $allServicesReported = false;
         try {
             $relative = $pdfService->generate($report);
             $medicalFile->update([
                 'file_size' => Storage::disk('public')->size($relative),
             ]);
-            if ($aptObj && $aptObj->status !== 'Completed') {
-                $aptObj->update(['status' => 'Completed']);
+            if ($aptObj) {
+                $aptReports = PatientClinicalReport::where('appointment_id', $aptObj->id)->get();
+                $allServicesReported = $this->areAllAppointmentServicesReported($aptObj, $aptReports);
+                if ($allServicesReported && $aptObj->status !== 'Completed') {
+                    $aptObj->update(['status' => 'Completed']);
+                }
             }
         } catch (\Throwable $e) {
             Log::error('Clinical report PDF generation failed', [
@@ -309,8 +316,72 @@ class PatientClinicalReportController extends Controller
         return response()->json([
             'status' => 'success',
             'message' => 'Clinical ultrasound report generated and saved successfully',
-            'data' => $report
+            'data' => $report,
+            'all_services_reported' => $allServicesReported,
+            'appointment_status' => $aptObj ? $aptObj->fresh()->status : null,
         ], 201);
+    }
+
+    private function extractAppointmentServiceIds(Appointment $apt): array
+    {
+        $ids = [];
+        if (is_array($apt->service_ids)) {
+            foreach ($apt->service_ids as $sid) {
+                $sid = intval($sid);
+                if ($sid > 0 && !in_array($sid, $ids, true)) {
+                    $ids[] = $sid;
+                }
+            }
+        }
+        if (!empty($apt->service_id) && !in_array(intval($apt->service_id), $ids, true)) {
+            array_unshift($ids, intval($apt->service_id));
+        }
+        return $ids;
+    }
+
+    private function isServiceReportedForAppointment(Service $svc, $aptReports): bool
+    {
+        $candidates = array_filter([
+            strtolower(trim((string) ($svc->service_name ?? ''))),
+            strtolower(trim((string) ($svc->title ?? ''))),
+        ]);
+        if (empty($candidates)) {
+            return false;
+        }
+        foreach ($aptReports as $rep) {
+            $repType = strtolower(trim((string) ($rep->report_type ?? '')));
+            if ($repType !== '' && in_array($repType, $candidates, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function areAllAppointmentServicesReported(Appointment $apt, $aptReports, $servicesById = null): bool
+    {
+        $aptServiceIds = $this->extractAppointmentServiceIds($apt);
+        if (empty($aptServiceIds)) {
+            return $aptReports->isNotEmpty();
+        }
+        if ($servicesById === null) {
+            $servicesById = Service::whereIn('id', $aptServiceIds)->get()->keyBy('id');
+        }
+        $resolvedServices = [];
+        foreach ($aptServiceIds as $sid) {
+            $svc = $servicesById->get($sid);
+            if ($svc) {
+                $resolvedServices[] = $svc;
+            }
+        }
+        if (empty($resolvedServices)) {
+            return $aptReports->isNotEmpty();
+        }
+        foreach ($resolvedServices as $svc) {
+            if (!$this->isServiceReportedForAppointment($svc, $aptReports)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public function show($patientId, $reportId)

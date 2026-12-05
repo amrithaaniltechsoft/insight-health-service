@@ -77,6 +77,7 @@ class ClinicalNoteController extends Controller
                 'internalStaffNote' => $note ? ($note->internal_notes ?? '') : ($appointment->internal_notes ?? ''),
                 'patientNote' => $appointment->notes ?? '',
                 'allergies' => $allergies,
+                'hasPastRecords' => $this->hasPastRecordsForPatient($patient, (int) $appointment->id),
             ],
             'note' => $note ? [
                 'subjective' => $note->subjective,
@@ -203,9 +204,60 @@ class ClinicalNoteController extends Controller
                 'internalStaffNote' => $internalStaffNote,
                 'patientNote' => $patientNote,
                 'allergies' => $allergies,
+                'hasPastRecords' => $this->hasPastRecordsForPatient($patient, $latestAppointment ? (int) $latestAppointment->id : null),
             ],
             'notes' => $notes
         ]);
+    }
+
+    private function hasPastRecordsForPatient(?Patient $patient, ?int $currentAppointmentId = null): bool
+    {
+        if (!$patient) {
+            return false;
+        }
+
+        $todayStr = date('Y-m-d');
+
+        $appointments = $patient->relationLoaded('appointments')
+            ? $patient->appointments
+            : Appointment::where('patient_id', $patient->id)->get();
+
+        $pastAptIds = [];
+        foreach ($appointments as $apt) {
+            $aptId = (int) $apt->id;
+            if ($currentAppointmentId && $aptId === $currentAppointmentId) {
+                continue;
+            }
+            $aptDate = $apt->appointment_date
+                ? (is_string($apt->appointment_date) ? substr($apt->appointment_date, 0, 10) : $apt->appointment_date->format('Y-m-d'))
+                : '';
+            $isPastDate = $aptDate !== '' && $aptDate < $todayStr;
+            $isFinalized = in_array($apt->status, ['Completed', 'Cancelled', 'No-Show'], true);
+            if ($isPastDate || $isFinalized) {
+                $pastAptIds[$aptId] = true;
+            }
+        }
+
+        if (!empty($pastAptIds)) {
+            return true;
+        }
+
+        $notes = $patient->relationLoaded('clinicalNotes')
+            ? $patient->clinicalNotes
+            : ClinicalNote::where('patient_id', $patient->id)->get();
+
+        foreach ($notes as $note) {
+            $noteAptId = $note->appointment_id ? (int) $note->appointment_id : null;
+            if ($currentAppointmentId && $noteAptId === $currentAppointmentId) {
+                continue;
+            }
+            $noteDate = $note->created_at ? $note->created_at->format('Y-m-d') : '';
+            if (($noteAptId && isset($pastAptIds[$noteAptId])) || ($noteDate !== '' && $noteDate < $todayStr)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function findPatientByIdentifier($patientId): Patient

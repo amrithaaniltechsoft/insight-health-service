@@ -88,8 +88,8 @@ class AppointmentController extends Controller
             $query->where('clinic_id', $request->clinic_id);
         }
 
-        $perPage = intval($request->query('per_page', 15));
-        if ($perPage <= 0) $perPage = 15;
+        $perPage = intval($request->query('per_page', 10));
+        if ($perPage <= 0) $perPage = 10;
 
         $paginated = $query->orderBy('appointment_date', 'desc')
             ->orderBy('start_time', 'asc')
@@ -465,7 +465,7 @@ class AppointmentController extends Controller
             'staff_id' => $staffId,
             'appointment_date' => $validated['appointment_date'],
             'start_time' => $startTimeFormatted,
-            'status' => 'Scheduled',
+            'status' => ($amountPaid > 0) ? 'Confirmed' : 'Scheduled',
             'payment_status' => $paymentStatus,
             'notes' => $notesText,
         ]);
@@ -922,6 +922,9 @@ class AppointmentController extends Controller
         }
 
         $appointment->payment_status = $newPaymentStatus;
+        if ($amountPaidNow > 0 && $appointment->status === 'Scheduled') {
+            $appointment->status = 'Confirmed';
+        }
         $appointment->save();
 
         $fresh = $appointment->fresh(['patient', 'service', 'staff', 'payments.transactions']);
@@ -1109,6 +1112,9 @@ class AppointmentController extends Controller
         ]);
 
         $appointment->payment_status = $newStatus;
+        if ($paidNow > 0 && $appointment->status === 'Scheduled') {
+            $appointment->status = 'Confirmed';
+        }
         $appointment->save();
 
         $fresh = $appointment->fresh(['patient', 'service', 'staff', 'payments.transactions']);
