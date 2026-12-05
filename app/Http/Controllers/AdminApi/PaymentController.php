@@ -296,7 +296,10 @@ class PaymentController extends Controller
         }
 
         if (!$patient) {
-            $patient = Patient::first();
+            return response()->json([
+                'status' => 'error',
+                'message' => 'A valid patient or appointment is required to record a payment.',
+            ], 422);
         }
 
         $totalAmount = !empty($validated['total_amount']) ? (float)$validated['total_amount'] : $additionalPaid;
@@ -305,7 +308,7 @@ class PaymentController extends Controller
 
         $newPayment = Payment::create([
             'invoice_number' => $invoiceNum,
-            'patient_id' => $patient ? $patient->id : 1,
+            'patient_id' => $patient->id,
             'appointment_id' => $appointment ? $appointment->id : null,
             'subtotal' => $totalAmount,
             'total_amount' => $totalAmount,

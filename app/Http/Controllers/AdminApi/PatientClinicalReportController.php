@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\AdminApi;
 
+use App\Http\Controllers\AdminApi\Concerns\ScopesClinicianPatientAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\Patient;
@@ -17,14 +18,41 @@ use Carbon\Carbon;
 
 class PatientClinicalReportController extends Controller
 {
+    use ScopesClinicianPatientAccess;
+
+    private function resolvePatient($patientId, array $with = []): Patient
+    {
+        $rawId = intval(preg_replace('/[^0-9]/', '', (string) $patientId));
+
+        $patient = Patient::with($with)
+            ->where(function ($q) use ($patientId, $rawId) {
+                $q->where('id', $patientId)
+                    ->orWhere('id', $rawId)
+                    ->orWhere('patient_code', $patientId);
+            })
+            ->firstOrFail();
+
+        $this->authorizePatientAccess(request(), $patient);
+
+        return $patient;
+    }
+
+    private function resolvePatientReport($patientId, $reportId, array $with = []): PatientClinicalReport
+    {
+        $patient = $this->resolvePatient($patientId);
+
+        return PatientClinicalReport::with($with)
+            ->where('patient_id', $patient->id)
+            ->where(function ($q) use ($reportId) {
+                $q->where('id', $reportId)
+                    ->orWhere('report_code', $reportId);
+            })
+            ->firstOrFail();
+    }
+
     public function index($patientId)
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
-
-        $patient = Patient::where('id', $patientId)
-            ->orWhere('id', $rawId)
-            ->orWhere('patient_code', $patientId)
-            ->firstOrFail();
+        $patient = $this->resolvePatient($patientId);
 
         $reports = PatientClinicalReport::where('patient_id', $patient->id)
             ->with(['clinician', 'appointment'])
@@ -63,13 +91,7 @@ class PatientClinicalReportController extends Controller
      */
     public function reportOptions(Request $request, $patientId)
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
-
-        $patient = Patient::with('appointments')
-            ->where('id', $patientId)
-            ->orWhere('id', $rawId)
-            ->orWhere('patient_code', $patientId)
-            ->firstOrFail();
+        $patient = $this->resolvePatient($patientId, ['appointments']);
 
         // Determine if the current user is a clinician and restrict to their assigned bookings.
         $user = $request->user();
@@ -196,12 +218,7 @@ class PatientClinicalReportController extends Controller
 
     public function store(Request $request, $patientId, ClinicalReportPdfService $pdfService)
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
-
-        $patient = Patient::where('id', $patientId)
-            ->orWhere('id', $rawId)
-            ->orWhere('patient_code', $patientId)
-            ->firstOrFail();
+        $patient = $this->resolvePatient($patientId);
 
         $validated = $request->validate([
             'report_type' => 'required|string|max:255',
@@ -386,10 +403,7 @@ class PatientClinicalReportController extends Controller
 
     public function show($patientId, $reportId)
     {
-        $report = PatientClinicalReport::with(['clinician', 'patient', 'appointment'])
-            ->where('id', $reportId)
-            ->orWhere('report_code', $reportId)
-            ->firstOrFail();
+        $report = $this->resolvePatientReport($patientId, $reportId, ['clinician', 'patient', 'appointment']);
 
         return response()->json([
             'status' => 'success',
@@ -399,10 +413,7 @@ class PatientClinicalReportController extends Controller
 
     public function pdf($patientId, $reportId, ClinicalReportPdfService $pdfService)
     {
-        $report = PatientClinicalReport::with(['patient', 'appointment'])
-            ->where('id', $reportId)
-            ->orWhere('report_code', $reportId)
-            ->firstOrFail();
+        $report = $this->resolvePatientReport($patientId, $reportId, ['patient', 'appointment']);
 
         $path = $pdfService->path($report);
         if (!$path || !file_exists($path)) {
@@ -427,9 +438,7 @@ class PatientClinicalReportController extends Controller
      */
     public function destroy($patientId, $reportId)
     {
-        $report = PatientClinicalReport::where('id', $reportId)
-            ->orWhere('report_code', $reportId)
-            ->firstOrFail();
+        $report = $this->resolvePatientReport($patientId, $reportId);
 
         $reportCode = $report->report_code;
 

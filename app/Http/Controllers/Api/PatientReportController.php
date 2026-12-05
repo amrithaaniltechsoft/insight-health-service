@@ -13,26 +13,21 @@ use Illuminate\Support\Facades\Storage;
 
 class PatientReportController extends Controller
 {
+    private function resolveAuthenticatedCustomer(Request $request): ?Customer
+    {
+        $user = $request->user();
+        return $user instanceof Customer ? $user : null;
+    }
+
     /**
      * Lists the clinical reports created through the admin portal for every
-     * patient that belongs to a customer.
-     *
-     * Mirrors BookingController@index: the customer is resolved from the email
-     * the patient portal stores in localStorage, because the database lives on
-     * this host and the deployed frontend cannot reach it directly.
+     * patient that belongs to the authenticated customer.
      */
     public function index(Request $request): JsonResponse
     {
-        $email = strtolower(trim((string) $request->query('customer_email', '')));
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return response()->json(['message' => 'A valid email address is required.'], 422);
-        }
-
-        $customer = Customer::where('email', $email)->first();
-
-        // No customer record means no reports to show — an empty list, not an error.
+        $customer = $this->resolveAuthenticatedCustomer($request);
         if (!$customer) {
-            return response()->json(['reports' => [], 'customer_found' => false]);
+            return response()->json(['message' => 'Authentication required.'], 401);
         }
 
         $query = PatientClinicalReport::query()
@@ -88,14 +83,9 @@ class PatientReportController extends Controller
      */
     public function pdf(Request $request, string $id, ClinicalReportPdfService $pdfService)
     {
-        $email = strtolower(trim((string) $request->query('customer_email', '')));
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return response()->json(['message' => 'A valid email address is required.'], 422);
-        }
-
-        $customer = Customer::where('email', $email)->first();
+        $customer = $this->resolveAuthenticatedCustomer($request);
         if (!$customer) {
-            abort(404);
+            return response()->json(['message' => 'Authentication required.'], 401);
         }
 
         $report = PatientClinicalReport::with('patient')

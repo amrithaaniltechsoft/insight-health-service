@@ -35,20 +35,47 @@ class ClinicController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => 'required|string',
-            'code' => 'required|string|unique:clinics,code',
+            'name' => 'required|string|max:255',
+            'code' => 'required|string|max:50|unique:clinics,code',
             'address' => 'nullable|string',
             'phone' => 'nullable|string',
             'email' => 'nullable|email',
-            'total_rooms' => 'nullable|integer',
+            'total_rooms' => 'nullable|integer|min:1',
+            'status' => 'nullable|string|in:active,inactive',
         ]);
 
-        $clinic = Clinic::create($validated);
+        $clinic = Clinic::create([
+            ...$validated,
+            'status' => $validated['status'] ?? 'active',
+        ]);
 
         return response()->json([
             'status' => 'success',
             'message' => 'Clinic created successfully',
             'data' => $clinic
         ], 201);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $clinic = Clinic::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:255',
+            'code' => 'sometimes|required|string|max:50|unique:clinics,code,' . $clinic->id,
+            'address' => 'nullable|string',
+            'phone' => 'nullable|string',
+            'email' => 'nullable|email',
+            'total_rooms' => 'nullable|integer|min:1',
+            'status' => 'nullable|string|in:active,inactive',
+        ]);
+
+        $clinic->update($validated);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Clinic updated successfully',
+            'data' => $clinic->fresh(),
+        ]);
     }
 }

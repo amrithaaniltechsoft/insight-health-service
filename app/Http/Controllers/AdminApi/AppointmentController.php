@@ -359,14 +359,15 @@ class AppointmentController extends Controller
                 ->first();
         }
 
-        // Final fallback to prevent foreign key failure
-        if (!$service) {
-            $service = Service::first();
-        }
-
         $serviceId = $service ? $service->id : null;
         if ($serviceId && !in_array($serviceId, $serviceIds)) {
             $serviceIds[] = $serviceId;
+        }
+        if (empty($serviceId) && empty($serviceIds)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'A valid service is required to book an appointment.',
+            ], 422);
         }
         if ($service && count($serviceNames) === 0) {
             $serviceNames[] = $service->title ?? $service->service_name;
@@ -400,7 +401,14 @@ class AppointmentController extends Controller
         }
 
         // Format start_time to HH:i:s for MySQL TIME column compatibility
-        $startTimeFormatted = date('H:i:s', strtotime($validated['start_time']));
+        $startTs = strtotime($validated['start_time']);
+        if ($startTs === false) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Invalid appointment start time format.',
+            ], 422);
+        }
+        $startTimeFormatted = date('H:i:s', $startTs);
 
         if ($scheduleError = $this->validateClinicSchedule($validated['appointment_date'], $startTimeFormatted, $staffId ? (int)$staffId : null)) {
             return response()->json(['message' => $scheduleError], 422);

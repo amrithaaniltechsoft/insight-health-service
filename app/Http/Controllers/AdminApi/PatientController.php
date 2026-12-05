@@ -245,7 +245,7 @@ class PatientController extends Controller
         $validated = $request->validate([
             'first_name' => 'required|string|max:255',
             'last_name' => 'required|string|max:255',
-            'email' => 'required|email|max:255',
+            'email' => 'required|email|max:255|unique:customers,email',
             'phone' => 'required|string|max:50',
             'dob' => 'required|date',
             'gender' => 'required|string',
@@ -262,48 +262,53 @@ class PatientController extends Controller
             'medical_history' => 'nullable|string',
         ]);
 
-        $custCode = Customer::generateNextCustomerCode();
         $parsedAllergies = $this->parseAllergiesInput($request->input('allergies'));
 
-        $customer = Customer::create([
-            'customer_code' => $custCode,
-            'first_name' => $validated['first_name'],
-            'last_name' => $validated['last_name'],
-            'email' => $validated['email'],
-            'phone' => $validated['phone'] ?? null,
-            'emergency_contact' => $validated['emergency_contact'] ?? null,
-            'dob' => $validated['dob'] ?? null,
-            'gender' => $validated['gender'] ?? 'Other',
-            'title' => $validated['title'] ?? null,
-            'address_line_1' => $validated['address_line_1'] ?? null,
-            'address_line_2' => $validated['address_line_2'] ?? null,
-            'suburb' => $validated['suburb'] ?? null,
-            'city' => $validated['city'] ?? null,
-            'state' => $validated['state'] ?? null,
-            'zip_code' => $validated['zip_code'] ?? null,
-            'country' => $validated['country'] ?? null,
-            'medical_history' => $validated['medical_history'] ?? null,
-            'status' => 'active',
-        ]);
+        [$customer, $patient] = \DB::transaction(function () use ($validated, $parsedAllergies) {
+            $custCode = Customer::generateNextCustomerCode();
 
-        $patCode = Patient::generateNextPatientCode();
+            $customer = Customer::create([
+                'customer_code' => $custCode,
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'],
+                'email' => $validated['email'],
+                'phone' => $validated['phone'] ?? null,
+                'emergency_contact' => $validated['emergency_contact'] ?? null,
+                'dob' => $validated['dob'] ?? null,
+                'gender' => $validated['gender'] ?? 'Other',
+                'title' => $validated['title'] ?? null,
+                'address_line_1' => $validated['address_line_1'] ?? null,
+                'address_line_2' => $validated['address_line_2'] ?? null,
+                'suburb' => $validated['suburb'] ?? null,
+                'city' => $validated['city'] ?? null,
+                'state' => $validated['state'] ?? null,
+                'zip_code' => $validated['zip_code'] ?? null,
+                'country' => $validated['country'] ?? null,
+                'medical_history' => $validated['medical_history'] ?? null,
+                'status' => 'active',
+            ]);
 
-        $patient = Patient::create([
-            'patient_code' => $patCode,
-            'customer_id' => $customer->id,
-            'title' => $validated['title'] ?? null,
-            'first_name' => $validated['first_name'],
-            'last_name' => $validated['last_name'],
-            'dob' => $validated['dob'] ?? null,
-            'gender' => $validated['gender'] ?? 'Other',
-            'email' => $validated['email'],
-            'phone' => $validated['phone'] ?? null,
-            'address' => $this->buildAddressString($validated),
-            'emergency_contact' => !empty($validated['emergency_contact']) ? ['notes' => $validated['emergency_contact']] : null,
-            'allergies' => !empty($parsedAllergies) ? $parsedAllergies : [],
-            'medical_history' => !empty($validated['medical_history']) ? [$validated['medical_history']] : null,
-            'status' => 'active',
-        ]);
+            $patCode = Patient::generateNextPatientCode();
+
+            $patient = Patient::create([
+                'patient_code' => $patCode,
+                'customer_id' => $customer->id,
+                'title' => $validated['title'] ?? null,
+                'first_name' => $validated['first_name'],
+                'last_name' => $validated['last_name'],
+                'dob' => $validated['dob'] ?? null,
+                'gender' => $validated['gender'] ?? 'Other',
+                'email' => $validated['email'],
+                'phone' => $validated['phone'] ?? null,
+                'address' => $this->buildAddressString($validated),
+                'emergency_contact' => !empty($validated['emergency_contact']) ? ['notes' => $validated['emergency_contact']] : null,
+                'allergies' => !empty($parsedAllergies) ? $parsedAllergies : [],
+                'medical_history' => !empty($validated['medical_history']) ? [$validated['medical_history']] : null,
+                'status' => 'active',
+            ]);
+
+            return [$customer, $patient];
+        });
 
         return response()->json([
             'status' => 'success',

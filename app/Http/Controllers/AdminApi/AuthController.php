@@ -32,19 +32,12 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Fetch or create associated Staff profile
+        // Fetch associated Staff profile — never auto-provision or trust client-supplied roles
         $staff = Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
         if (!$staff) {
-            $role = $request->input('role', $user->role ?? 'super_admin');
-            $staff = Staff::create([
-                'user_id' => $user->id,
-                'staff_code' => 'STF-' . str_pad($user->id, 4, '0', STR_PAD_LEFT),
-                'first_name' => explode(' ', $user->name)[0] ?? 'Admin',
-                'last_name' => explode(' ', $user->name)[1] ?? 'User',
-                'email' => $user->email,
-                'role' => in_array($role, ['super_admin', 'administrator', 'reception', 'clinician']) ? $role : 'super_admin',
-                'status' => 'active'
-            ]);
+            return response()->json([
+                'message' => 'No staff profile is associated with this account. Please contact an administrator.'
+            ], 403);
         }
 
         if ($staff->status === 'inactive') {
@@ -78,17 +71,17 @@ class AuthController extends Controller
         $user = $request->user();
         $staff = Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first();
 
-        if ($staff && $staff->status === 'inactive') {
+        if (!$staff || $staff->status === 'inactive') {
             $user->tokens()->delete();
             return response()->json([
-                'message' => 'Your account access has been revoked by an administrator.'
+                'message' => 'Your account access has been revoked or has no active staff profile.'
             ], 403);
         }
 
         return response()->json([
             'user' => $user,
             'staff' => $staff,
-            'role' => $staff ? $staff->role : 'super_admin',
+            'role' => $staff->role,
         ]);
     }
 
@@ -97,7 +90,10 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        $request->user()->currentAccessToken()->delete();
+        $token = $request->user()?->currentAccessToken();
+        if ($token && !($token instanceof \Laravel\Sanctum\TransientToken)) {
+            $token->delete();
+        }
 
         return response()->json([
             'status' => 'success',

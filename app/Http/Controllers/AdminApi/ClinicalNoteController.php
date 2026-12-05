@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\AdminApi;
 
+use App\Http\Controllers\AdminApi\Concerns\ScopesClinicianPatientAccess;
 use App\Http\Controllers\Controller;
 use App\Models\ClinicalNote;
 use App\Models\Appointment;
@@ -11,6 +12,7 @@ use Carbon\Carbon;
 
 class ClinicalNoteController extends Controller
 {
+    use ScopesClinicianPatientAccess;
     public function showByAppointment(Request $request, $appointmentId)
     {
         $user = $request->user();
@@ -112,6 +114,8 @@ class ClinicalNoteController extends Controller
             ->orWhere('id', $rawId)
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
+
+        $this->authorizePatientAccess($request, $patient);
 
         $user = $request->user();
         $staff = $user ? \App\Models\Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first() : null;
@@ -264,10 +268,14 @@ class ClinicalNoteController extends Controller
     {
         $rawId = intval(preg_replace('/[^0-9]/', '', (string) $patientId));
 
-        return Patient::where('id', $patientId)
+        $patient = Patient::where('id', $patientId)
             ->orWhere('id', $rawId)
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
+
+        $this->authorizePatientAccess(request(), $patient);
+
+        return $patient;
     }
 
     private function validatePatientNotePayload(Request $request): array
@@ -431,9 +439,15 @@ class ClinicalNoteController extends Controller
     public function storeOrUpdate(Request $request, $appointmentId)
     {
         if ($appointmentId === 'NEW' || !is_numeric($appointmentId)) {
-            $patientId = $request->input('patient_id') || $request->input('patientId');
+            $patientId = $request->input('patient_id') ?: $request->input('patientId');
             if ($patientId) {
                 return $this->storeForPatient($request, $patientId);
+            }
+            if ($appointmentId === 'NEW') {
+                return response()->json([
+                    'status' => 'error',
+                    'message' => 'Patient ID is required to create a clinical note.'
+                ], 422);
             }
         }
 

@@ -2,24 +2,37 @@
 
 namespace App\Http\Controllers\AdminApi;
 
+use App\Http\Controllers\AdminApi\Concerns\ScopesClinicianPatientAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Patient;
 use App\Models\PatientClinicalReport;
 use App\Models\PatientMedicalFile;
 use App\Models\ReportValue;
+use App\Models\Staff;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 class PatientMedicalFileController extends Controller
 {
-    public function index($patientId)
+    use ScopesClinicianPatientAccess;
+
+    private function resolvePatient($patientId): Patient
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
+        $rawId = intval(preg_replace('/[^0-9]/', '', (string) $patientId));
 
         $patient = Patient::where('id', $patientId)
             ->orWhere('id', $rawId)
             ->orWhere('patient_code', $patientId)
             ->firstOrFail();
+
+        $this->authorizePatientAccess(request(), $patient);
+
+        return $patient;
+    }
+
+    public function index($patientId)
+    {
+        $patient = $this->resolvePatient($patientId);
 
         $files = PatientMedicalFile::where('patient_id', $patient->id)
             ->with(['uploader', 'appointment'])
@@ -50,12 +63,7 @@ class PatientMedicalFileController extends Controller
 
     public function store(Request $request, $patientId)
     {
-        $rawId = intval(preg_replace('/[^0-9]/', '', $patientId));
-
-        $patient = Patient::where('id', $patientId)
-            ->orWhere('id', $rawId)
-            ->orWhere('patient_code', $patientId)
-            ->firstOrFail();
+        $patient = $this->resolvePatient($patientId);
 
         $request->validate([
             'file' => 'required|file|max:20480', // max 20MB
@@ -76,9 +84,15 @@ class PatientMedicalFileController extends Controller
         $staffId = null;
         if (auth()->check()) {
             $user = auth()->user();
-            // If authenticated staff member
-            if (isset($user->staff_id)) {
+            if (isset($user->staff_id) && $user->staff_id) {
                 $staffId = $user->staff_id;
+            } else {
+                $staff = Staff::where('user_id', $user->id)
+                    ->orWhere('email', $user->email)
+                    ->first();
+                if ($staff) {
+                    $staffId = $staff->id;
+                }
             }
         }
 
@@ -112,7 +126,11 @@ class PatientMedicalFileController extends Controller
 
     public function destroy($patientId, $fileId)
     {
-        $file = PatientMedicalFile::where('id', $fileId)->firstOrFail();
+        $patient = $this->resolvePatient($patientId);
+
+        $file = PatientMedicalFile::where('patient_id', $patient->id)
+            ->where('id', $fileId)
+            ->firstOrFail();
 
         // A generated clinical report lives across three tables: the medical
         // file shown in the vault, the report itself (patient_clinical_reports)

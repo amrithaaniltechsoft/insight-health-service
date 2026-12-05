@@ -13,8 +13,10 @@ class ReportController extends Controller
     public function analytics()
     {
         $monthlyRevenue = Payment::where('status', 'Paid')
-            ->selectRaw('MONTH(created_at) as month, SUM(amount_paid) as revenue')
-            ->groupBy('month')
+            ->selectRaw('YEAR(created_at) as year, MONTH(created_at) as month, SUM(amount_paid) as revenue')
+            ->groupBy('year', 'month')
+            ->orderBy('year')
+            ->orderBy('month')
             ->get();
 
         $appointmentStatusCounts = Appointment::selectRaw('status, COUNT(*) as count')

@@ -52,9 +52,18 @@ class OverviewController extends Controller
             ->where('appointment_date', '>=', $todayStr)
             ->count();
 
-        // 2. Patient Counts
-        $totalPatientsCount = Customer::count();
-        $newPatientsThisWeek = Customer::where('created_at', '>=', $startOfWeek)->count();
+        // 2. Patient Counts (scoped to allotted patients for clinicians)
+        if ($isClinician) {
+            $totalPatientsCount = $staff
+                ? Appointment::where('staff_id', $staff->id)->whereNotNull('patient_id')->distinct('patient_id')->count('patient_id')
+                : 0;
+            $newPatientsThisWeek = $staff
+                ? Appointment::where('staff_id', $staff->id)->whereNotNull('patient_id')->where('created_at', '>=', $startOfWeek)->distinct('patient_id')->count('patient_id')
+                : 0;
+        } else {
+            $totalPatientsCount = Customer::count();
+            $newPatientsThisWeek = Customer::where('created_at', '>=', $startOfWeek)->count();
+        }
 
         // 3. Clinical Notes
         $notesQuery = ClinicalNote::where('status', 'Draft');
@@ -65,14 +74,20 @@ class OverviewController extends Controller
         }
         $pendingNotesCount = $notesQuery->count();
 
-        // 4. Financial Totals (uses index range scan on created_at instead of whereDate)
-        $totalRevenue = Payment::where('status', 'Paid')->sum('amount_paid');
-        $todayRevenue = Payment::where('status', 'Paid')
-            ->whereBetween('created_at', [$startOfToday, $endOfToday])
-            ->sum('amount_paid');
-        $monthRevenue = Payment::where('status', 'Paid')
-            ->where('created_at', '>=', $startOfMonth)
-            ->sum('amount_paid');
+        // 4. Financial Totals (hidden from clinicians)
+        if ($isClinician) {
+            $totalRevenue = 0.0;
+            $todayRevenue = 0.0;
+            $monthRevenue = 0.0;
+        } else {
+            $totalRevenue = Payment::where('status', 'Paid')->sum('amount_paid');
+            $todayRevenue = Payment::where('status', 'Paid')
+                ->whereBetween('created_at', [$startOfToday, $endOfToday])
+                ->sum('amount_paid');
+            $monthRevenue = Payment::where('status', 'Paid')
+                ->where('created_at', '>=', $startOfMonth)
+                ->sum('amount_paid');
+        }
 
         // Helper mapper for appointments
         $mapAppointment = function ($apt) {

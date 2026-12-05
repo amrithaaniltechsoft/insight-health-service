@@ -100,6 +100,15 @@ class ServiceController extends Controller
 
     public function update(Request $request, $id)
     {
+        $request->validate([
+            'title' => 'sometimes|required|string|max:255',
+            'price' => 'sometimes|nullable|numeric|min:0',
+            'duration' => 'sometimes|nullable|string|max:100',
+            'description' => 'sometimes|nullable|string',
+            'category' => 'sometimes|nullable|string|max:100',
+            'status' => 'sometimes|nullable|string|in:active,inactive',
+        ]);
+
         $rawId = intval(preg_replace('/[^0-9]/', '', $id));
 
         $service = Service::where('id', $id)
@@ -107,28 +116,10 @@ class ServiceController extends Controller
             ->first();
 
         if (!$service) {
-            // Auto-create service record if new client-generated ID is updated
-            $categoryId = 1;
-            if ($request->has('category') && !empty($request->category)) {
-                $cat = Category::where('name', $request->category)->first();
-                if ($cat) $categoryId = $cat->id;
-            }
-
-            $service = Service::create([
-                'title' => $request->input('title', 'New Service'),
-                'service_name' => $request->input('title', 'New Service'),
-                'price' => $request->input('price', 0),
-                'appointment' => $request->input('duration', '30 Min'),
-                'service_overview' => $request->input('description', ''),
-                'category_id' => $categoryId,
-                'status' => $request->input('status', 'active'),
-            ]);
-
             return response()->json([
-                'status' => 'success',
-                'message' => 'Service created successfully',
-                'data' => $service
-            ], 201);
+                'status' => 'error',
+                'message' => 'Service not found.',
+            ], 404);
         }
 
         $data = [];

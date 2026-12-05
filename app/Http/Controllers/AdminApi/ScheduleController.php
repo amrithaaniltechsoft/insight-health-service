@@ -39,14 +39,29 @@ class ScheduleController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'staff_id' => 'required',
+            'staff_id' => 'required|integer|exists:staff,id',
             'shift_date' => 'required|date',
-            'start_time' => 'required',
-            'end_time' => 'required',
-            'clinic_id' => 'nullable',
+            'start_time' => 'required|string',
+            'end_time' => 'required|string',
+            'clinic_id' => 'nullable|integer|exists:clinics,id',
             'status' => 'nullable|string',
             'notes' => 'nullable|string',
         ]);
+
+        $startTs = strtotime($validated['start_time']);
+        $endTs = strtotime($validated['end_time']);
+        if ($startTs === false || $endTs === false) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Invalid start_time or end_time format.',
+            ], 422);
+        }
+        if ($endTs <= $startTs) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'end_time must be after start_time.',
+            ], 422);
+        }
 
         $schedule = StaffSchedule::create([
             'staff_id' => $validated['staff_id'],
