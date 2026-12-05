@@ -27,6 +27,7 @@ class AppointmentController extends Controller
         $staff = $user
             ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first()
             : null;
+        $actorStaff = $staff;
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && $user->role === 'clinician');
 
         if ($isClinician) {
@@ -222,6 +223,9 @@ class AppointmentController extends Controller
                 'clinician' => $apt->staff ? trim($apt->staff->first_name . ' ' . $apt->staff->last_name) : 'Unassigned',
                 'staffId' => $apt->staff_id,
                 'notes' => $apt->notes,
+                'cancellationReason' => $apt->cancellation_reason,
+                'cancellationDate' => $apt->cancelled_at ? $apt->cancelled_at->format('Y-m-d g:i A') : null,
+                'cancelledBy' => $apt->cancelled_by,
             ];
         });
 
@@ -523,6 +527,7 @@ class AppointmentController extends Controller
         $staff = $user
             ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first()
             : null;
+        $actorStaff = $staff;
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && $user->role === 'clinician');
 
         $query = Appointment::where(function($q) use ($id) {
@@ -593,6 +598,17 @@ class AppointmentController extends Controller
 
         if (array_key_exists('notes', $validated)) {
             $updateData['notes'] = $validated['notes'];
+        }
+
+        if (array_key_exists('cancellation_reason', $validated)) {
+            $updateData['cancellation_reason'] = $validated['cancellation_reason'];
+        }
+
+        if (($validated['status'] ?? null) === 'Cancelled' && $oldStatus !== 'Cancelled') {
+            $updateData['cancelled_at'] = now();
+            $updateData['cancelled_by'] = $actorStaff
+                ? trim($actorStaff->first_name . ' ' . $actorStaff->last_name)
+                : ($user ? ($user->name ?? $user->email) : 'Admin');
         }
 
         // Multi-service update
@@ -727,6 +743,7 @@ class AppointmentController extends Controller
         $staff = $user
             ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first()
             : null;
+        $actorStaff = $staff;
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && $user->role === 'clinician');
 
         $query = Appointment::where(function ($q) use ($id) {
@@ -773,6 +790,7 @@ class AppointmentController extends Controller
         $staff = $user
             ? Staff::where('user_id', $user->id)->orWhere('email', $user->email)->first()
             : null;
+        $actorStaff = $staff;
         $isClinician = ($staff && $staff->role === 'clinician') || ($user && $user->role === 'clinician');
 
         $query = Appointment::with(['patient', 'service', 'staff']);

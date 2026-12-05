@@ -29,7 +29,7 @@ class ServiceController extends Controller
                 'duration' => $duration,
                 'description' => strip_tags($description),
                 'rawDescription' => $description,
-                'status' => 'active',
+                'status' => $s->status ?: 'active',
             ];
         });
 
@@ -70,6 +70,7 @@ class ServiceController extends Controller
             'duration' => 'nullable|string',
             'description' => 'nullable|string',
             'category' => 'nullable|string',
+            'status' => 'nullable|string|in:active,inactive',
         ]);
 
         $categoryId = 1;
@@ -87,6 +88,7 @@ class ServiceController extends Controller
             'appointment' => $request->duration ?? '30 Min',
             'service_overview' => $request->description ?? '',
             'category_id' => $categoryId,
+            'status' => $request->input('status', 'active'),
         ]);
 
         return response()->json([
@@ -119,6 +121,7 @@ class ServiceController extends Controller
                 'appointment' => $request->input('duration', '30 Min'),
                 'service_overview' => $request->input('description', ''),
                 'category_id' => $categoryId,
+                'status' => $request->input('status', 'active'),
             ]);
 
             return response()->json([
@@ -147,6 +150,9 @@ class ServiceController extends Controller
             if ($cat) {
                 $data['category_id'] = $cat->id;
             }
+        }
+        if ($request->has('status') && in_array($request->status, ['active', 'inactive'], true)) {
+            $data['status'] = $request->status;
         }
 
         if (!empty($data)) {

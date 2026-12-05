@@ -23,10 +23,14 @@ class Appointment extends Model
         'payment_status',
         'source',
         'notes',
+        'cancellation_reason',
+        'cancelled_at',
+        'cancelled_by',
     ];
 
     protected $casts = [
         'appointment_date' => 'date',
+        'cancelled_at' => 'datetime',
         'service_ids' => 'array',
     ];
 
