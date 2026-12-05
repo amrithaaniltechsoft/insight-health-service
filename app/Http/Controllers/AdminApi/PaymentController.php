@@ -61,6 +61,29 @@ class PaymentController extends Controller
             });
         }
 
+        // Filter by Date or Date Range (payment created_at or any installment paid_at date)
+        $dateFrom = trim((string) $request->query('date_from', $request->query('date', '')));
+        $dateTo = trim((string) $request->query('date_to', $request->query('date', '')));
+        if ($dateFrom !== '' || $dateTo !== '') {
+            $query->where(function ($q) use ($dateFrom, $dateTo) {
+                $q->where(function ($cq) use ($dateFrom, $dateTo) {
+                    if ($dateFrom !== '') {
+                        $cq->whereDate('created_at', '>=', $dateFrom);
+                    }
+                    if ($dateTo !== '') {
+                        $cq->whereDate('created_at', '<=', $dateTo);
+                    }
+                })->orWhereHas('transactions', function ($tq) use ($dateFrom, $dateTo) {
+                    if ($dateFrom !== '') {
+                        $tq->whereDate('paid_at', '>=', $dateFrom);
+                    }
+                    if ($dateTo !== '') {
+                        $tq->whereDate('paid_at', '<=', $dateTo);
+                    }
+                });
+            });
+        }
+
         // Calculate overall system financial metrics before pagination
         $allPayments = Payment::all();
         $totalRevenue = (float) $allPayments->where('status', '!=', 'Refunded')->sum('amount_paid');
