@@ -11,9 +11,8 @@ class ShopController extends Controller
 {
     public function adminIndex()
     {
-        $shops = Shop::with('colors')->orderBy('created_at', 'desc')->paginate(10);
         $categories = ['Teddies with Heartbeat Monitor', 'Gender Reveal Options'];
-        return view('shops.admin.index', compact('shops', 'categories'));
+        return view('shops.admin.index', compact('categories'));
     }
 
     public function getShops()
@@ -54,6 +53,19 @@ class ShopController extends Controller
             $colorImage = $shop->colors->first()->image;
             $imageUrl = str_starts_with($colorImage, 'http') ? $colorImage : asset($colorImage);
         }
+        $colors = $shop->colors->map(function ($color) {
+            $colorImageUrl = null;
+            if ($color->image) {
+                $colorImageUrl = str_starts_with($color->image, 'http') ? $color->image : asset($color->image);
+            }
+            return [
+                'id'             => $color->id,
+                'color_name'     => $color->color_name,
+                'existing_image' => $color->image,
+                'image_url'      => $colorImageUrl,
+            ];
+        })->values();
+
         return response()->json([
             'id' => $shop->id,
             'category' => $shop->category,
@@ -61,6 +73,7 @@ class ShopController extends Controller
             'price' => $shop->price,
             'description' => $shop->description,
             'image' => $imageUrl,
+            'colors' => $colors,
         ]);
     }
 

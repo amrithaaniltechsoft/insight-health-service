@@ -152,82 +152,55 @@
         </div>
     </div>
 
-    <!-- Edit Shop Modals -->
-    @foreach($shops ?? [] as $shop)
-    <div class="modal fade" id="editShopModal{{ $shop->id }}" tabindex="-1" role="dialog" aria-labelledby="editShopModalLabel{{ $shop->id }}" aria-hidden="true">
+    <!-- Edit Shop Modal (shared, populated dynamically via AJAX) -->
+    <div class="modal fade" id="editShopModal" tabindex="-1" role="dialog" aria-labelledby="editShopModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-right" role="document">
             <div class="modal-content">
                 <div class="modal-header" style="background-color: #28a745; color: white;">
-                    <h5 class="modal-title text-center w-100" id="editShopModalLabel{{ $shop->id }}" style="font-size: 1.5rem;">Edit Product</h5>
+                    <h5 class="modal-title text-center w-100" id="editShopModalLabel" style="font-size: 1.5rem;">Edit Product</h5>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color: white; position: absolute; right: 1rem;">
                         <span aria-hidden="true">&times;</span>
                     </button>
                 </div>
-                <form action="{{ route('shops.admin.update', $shop->id) }}" method="POST" enctype="multipart/form-data" id="editShopForm{{ $shop->id }}">
+                <form action="" method="POST" enctype="multipart/form-data" id="editShopForm">
                     @csrf
                     @method('PUT')
                     <div class="modal-body">
                         <div class="row">
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_category_{{ $shop->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Category <span class="text-danger">*</span></label>
-                                    <select class="form-control" id="edit_category_{{ $shop->id }}" name="category" required>
+                                    <label for="edit_category" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Category <span class="text-danger">*</span></label>
+                                    <select class="form-control" id="edit_category" name="category" required>
                                         <option value="">-- Select Category --</option>
                                         @foreach($categories as $cat)
-                                            <option value="{{ $cat }}" {{ $shop->category == $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                                            <option value="{{ $cat }}">{{ $cat }}</option>
                                         @endforeach
                                     </select>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_product_name_{{ $shop->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Product Name <span class="text-danger">*</span></label>
-                                    <input type="text" class="form-control" id="edit_product_name_{{ $shop->id }}" name="product_name" value="{{ $shop->product_name }}" required>
+                                    <label for="edit_product_name" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Product Name <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" id="edit_product_name" name="product_name" value="" required>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_price_{{ $shop->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Price <span class="text-danger">*</span></label>
-                                    <input type="number" step="0.01" class="form-control" id="edit_price_{{ $shop->id }}" name="price" value="{{ $shop->price }}" required>
+                                    <label for="edit_price" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Price <span class="text-danger">*</span></label>
+                                    <input type="number" step="0.01" class="form-control" id="edit_price" name="price" value="" required>
                                 </div>
                             </div>
                         </div>
 
                         <div class="form-group">
-                            <label for="edit_description_{{ $shop->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description</label>
-                            <textarea class="form-control summernote" id="edit_description_{{ $shop->id }}" name="description" rows="4">{{ $shop->description }}</textarea>
+                            <label for="edit_description" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description</label>
+                            <textarea class="form-control summernote" id="edit_description" name="description" rows="4"></textarea>
                         </div>
 
                         <div class="form-group">
                             <label style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Product Colors</label>
-                            <div id="edit_colors_container_{{ $shop->id }}">
-                                @foreach($shop->colors ?? [] as $index => $color)
-                                <div class="color-row mb-2">
-                                    <input type="hidden" name="colors[{{ $index }}][id]" value="{{ $color->id }}">
-                                    <input type="hidden" name="colors[{{ $index }}][existing_image]" value="{{ $color->image }}">
-                                    <div class="row">
-                                        <div class="col-md-5">
-                                            <input type="text" class="form-control" name="colors[{{ $index }}][color_name]" value="{{ $color->color_name }}" placeholder="Color Name (e.g., Pink, Blue)">
-                                        </div>
-                                        <div class="col-md-5">
-                                            <div class="custom-file">
-                                                <input type="file" class="custom-file-input" name="colors[{{ $index }}][image]" accept="image/*">
-                                                <label class="custom-file-label">Choose color image</label>
-                                            </div>
-                                            @if($color->image)
-                                                <small class="d-block text-muted mt-1">Current: <a href="{{ str_starts_with($color->image, 'http') ? $color->image : asset($color->image) }}" target="_blank">View</a></small>
-                                            @endif
-                                        </div>
-                                        <div class="col-md-2">
-                                            <button type="button" class="btn btn-danger btn-sm" onclick="removeEditColorRow(this, {{ $shop->id }})">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                                @endforeach
-                            </div>
-                            <button type="button" class="btn btn-sm btn-info mt-2" onclick="addEditColorRow({{ $shop->id }})">
+                            <div id="edit_colors_container"></div>
+                            <button type="button" class="btn btn-sm btn-info mt-2" onclick="addEditColorRow()">
                                 <i class="fas fa-plus mr-1"></i>Add Color
                             </button>
                         </div>
@@ -241,7 +214,6 @@
             </div>
         </div>
     </div>
-    @endforeach
 
     <!-- View Shop Modal -->
     <div class="modal fade" id="viewShopModal" tabindex="-1" role="dialog" aria-labelledby="viewShopModalLabel" aria-hidden="true">
@@ -299,6 +271,7 @@
 @stop
 
 @section('css')
+<link href="https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-lite.css" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap4.min.css">
 <style>
     .modal-right {
@@ -325,6 +298,7 @@
 @stop
 
 @section('js')
+<script src="https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-lite.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap4.min.js"></script>
 <script>
@@ -460,10 +434,37 @@
             });
         });
 
-        // Handle edit button click
+        // Handle edit button click — fetch product details and populate shared edit modal
         $(document).on('click', '.edit-shop-btn', function() {
             let shopId = $(this).data('id');
-            $('#editShopModal' + shopId).modal('show');
+            $.ajax({
+                url: '/admin/shops/' + shopId + '/show',
+                type: 'GET',
+                success: function(shop) {
+                    $('#editShopForm').attr('action', '/admin/shops/' + shop.id);
+                    $('#edit_category').val(shop.category || '');
+                    $('#edit_product_name').val(shop.product_name || '');
+                    $('#edit_price').val(shop.price ?? '');
+                    if (typeof $.fn.summernote === 'function' && $('#edit_description').data('summernote')) {
+                        $('#edit_description').summernote('code', shop.description || '');
+                    } else {
+                        $('#edit_description').val(shop.description || '');
+                    }
+
+                    let $colorsContainer = $('#edit_colors_container');
+                    $colorsContainer.empty();
+                    if (Array.isArray(shop.colors)) {
+                        shop.colors.forEach(function(color) {
+                            addEditColorRow(color);
+                        });
+                    }
+
+                    $('#editShopModal').modal('show');
+                },
+                error: function() {
+                    alert('Failed to load shop product details.');
+                }
+            });
         });
 
         // Handle delete button click
@@ -506,7 +507,9 @@
             if($(this).attr('id') === 'addShopModal') {
                 table.ajax.reload();
                 document.getElementById('addShopForm').reset();
-                $('#add_description').summernote('reset');
+                if (typeof $.fn.summernote === 'function' && $('#add_description').data('summernote')) {
+                    $('#add_description').summernote('reset');
+                }
             }
         });
     });
@@ -519,67 +522,78 @@
     });
 
     // Initialize Summernote editor
-    $('.summernote').summernote({
-        height: 200,
-        toolbar: [
-            ['style', ['style']],
-            ['font', ['bold', 'underline', 'clear']],
-            ['fontname', ['fontname']],
-            ['color', ['color']],
-            ['para', ['ul', 'ol', 'paragraph']],
-            ['table', ['table']],
-            ['insert', ['link', 'picture', 'video']],
-            ['view', ['fullscreen', 'codeview', 'help']]
-        ]
-    });
+    if (typeof $.fn.summernote === 'function') {
+        $('.summernote').summernote({
+            height: 200,
+            toolbar: [
+                ['style', ['style']],
+                ['font', ['bold', 'underline', 'clear']],
+                ['fontname', ['fontname']],
+                ['color', ['color']],
+                ['para', ['ul', 'ol', 'paragraph']],
+                ['table', ['table']],
+                ['insert', ['link', 'picture', 'video']],
+                ['view', ['fullscreen', 'codeview', 'help']]
+            ]
+        });
+    }
 
     // Global functions for edit modal color rows
-    function addEditColorRow(shopId) {
-        var container = document.getElementById('edit_colors_container_' + shopId);
-        if (!container) return;
-        var colorCount = container.querySelectorAll('.color-row').length;
-        var newRow = '<div class="color-row mb-2">' +
-            '<div class="row">' +
-            '<div class="col-md-5">' +
-            '<input type="text" class="form-control" name="colors[' + colorCount + '][color_name]" placeholder="Color Name (e.g., Pink, Blue)">' +
-            '</div>' +
-            '<div class="col-md-5">' +
-            '<div class="custom-file">' +
-            '<input type="file" class="custom-file-input" name="colors[' + colorCount + '][image]" accept="image/*">' +
-            '<label class="custom-file-label">Choose color image</label>' +
-            '</div>' +
-            '</div>' +
-            '<div class="col-md-2">' +
-            '<button type="button" class="btn btn-danger btn-sm" onclick="removeEditColorRow(this, ' + shopId + ')">' +
-            '<i class="fas fa-trash"></i>' +
-            '</button>' +
-            '</div>' +
-            '</div>' +
-            '</div>';
-        container.insertAdjacentHTML('beforeend', newRow);
-        updateRemoveButtons(document.getElementById('edit_colors_container_' + shopId));
+    function addEditColorRow(color) {
+        let $container = $('#edit_colors_container');
+        let index = $container.find('.color-row').length;
+
+        let $row = $('<div>', { class: 'color-row mb-2' });
+        if (color && color.id) {
+            $row.append($('<input>', { type: 'hidden', name: 'colors[' + index + '][id]', value: color.id }));
+        }
+        if (color && color.existing_image) {
+            $row.append($('<input>', { type: 'hidden', name: 'colors[' + index + '][existing_image]', value: color.existing_image }));
+        }
+
+        let $cols = $('<div>', { class: 'row' });
+        let $nameCol = $('<div>', { class: 'col-md-5' }).append(
+            $('<input>', {
+                type: 'text',
+                class: 'form-control',
+                name: 'colors[' + index + '][color_name]',
+                placeholder: 'Color Name (e.g., Pink, Blue)',
+                value: color && color.color_name ? color.color_name : ''
+            })
+        );
+
+        let $fileGroup = $('<div>', { class: 'custom-file' }).append(
+            $('<input>', { type: 'file', class: 'custom-file-input', name: 'colors[' + index + '][image]', accept: 'image/*' }),
+            $('<label>', { class: 'custom-file-label', text: 'Choose color image' })
+        );
+        let $imageCol = $('<div>', { class: 'col-md-5' }).append($fileGroup);
+        if (color && color.image_url) {
+            let $small = $('<small>', { class: 'd-block text-muted mt-1', text: 'Current: ' }).append(
+                $('<a>', { href: color.image_url, target: '_blank', text: 'View' })
+            );
+            $imageCol.append($small);
+        }
+
+        let $btnCol = $('<div>', { class: 'col-md-2' }).append(
+            $('<button>', {
+                type: 'button',
+                class: 'btn btn-danger btn-sm',
+                onclick: 'removeEditColorRow(this)'
+            }).append($('<i>', { class: 'fas fa-trash' }))
+        );
+
+        $cols.append($nameCol, $imageCol, $btnCol);
+        $row.append($cols);
+        $container.append($row);
     }
 
-    function removeEditColorRow(btn, shopId) {
-        var row = btn.closest('.color-row');
+    function removeEditColorRow(btn) {
+        let row = btn.closest('.color-row');
         if (row) row.remove();
-        var container = document.getElementById('edit_colors_container_' + shopId);
+        let container = document.getElementById('edit_colors_container');
         if (container) {
-            updateRemoveButtons(container);
             reindexColorRows(container);
         }
-    }
-
-    function updateRemoveButtons(container) {
-        let rows = $(container).find('.color-row');
-        rows.each(function() {
-            let removeBtn = $(this).find('button[onclick*="remove"]');
-            if (rows.length > 1) {
-                removeBtn.show();
-            } else {
-                removeBtn.hide();
-            }
-        });
     }
 
 
