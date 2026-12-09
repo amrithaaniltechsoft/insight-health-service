@@ -38,9 +38,8 @@ class BlogController extends Controller
     // Admin Methods
     public function adminIndex()
     {
-        $blogs = Blog::with('category', 'subCategory')->orderBy('created_at', 'desc')->paginate(10);
         $categories = Category::all();
-        return view('blogs.admin.index', compact('blogs', 'categories'));
+        return view('blogs.admin.index', compact('categories'));
     }
 
     public function getBlogs()
@@ -50,7 +49,7 @@ class BlogController extends Controller
         foreach($blogs as $blog) {
             $data[] = [
                 'title' => $blog->title,
-                'category' => $blog->category->name,
+                'category' => $blog->category?->name ?? 'Uncategorized',
                 'image' => $blog->image ? (str_starts_with($blog->image, 'http') ? $blog->image : asset($blog->image)) : null,
                 'id' => $blog->id,
                 'sub_category_id' => $blog->sub_category_id
@@ -81,16 +80,18 @@ class BlogController extends Controller
         }
 
         return response()->json([
-            'id'          => $blog->id,
-            'title'       => $blog->title,
-            'slug'        => $blog->slug,
-            'category'    => $blog->category->name,
-            'sub_category' => $blog->subCategory?->name,
-            'image'       => $imageUrl,
-            'description' => $blog->description,
-            'meta_title' => $blog->meta_title,
+            'id'               => $blog->id,
+            'title'            => $blog->title,
+            'slug'             => $blog->slug,
+            'category_id'      => $blog->category_id,
+            'sub_category_id'  => $blog->sub_category_id,
+            'category'         => $blog->category?->name ?? 'Uncategorized',
+            'sub_category'     => $blog->subCategory?->name,
+            'image'            => $imageUrl,
+            'description'      => $blog->description,
+            'meta_title'       => $blog->meta_title,
             'meta_description' => $blog->meta_description,
-            'meta_keywords' => $blog->meta_keywords,
+            'meta_keywords'    => $blog->meta_keywords,
         ]);
     }
 

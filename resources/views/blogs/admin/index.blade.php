@@ -176,30 +176,28 @@
         </div>
     </div>
 
-    <!-- Edit Blog Modals (for each blog) -->
-    @foreach($blogs as $blog)
-    <div class="modal fade" id="editBlogModal{{ $blog->id }}" tabindex="-1" role="dialog" aria-labelledby="editBlogModalLabel{{ $blog->id }}" aria-hidden="true">
+    <!-- Edit Blog Modal (shared, populated dynamically via AJAX) -->
+    <div class="modal fade" id="editBlogModal" tabindex="-1" role="dialog" aria-labelledby="editBlogModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-right" role="document">
             <div class="modal-content">
                 <div class="modal-header" style="background-color: #28a745; color: white;">
-                    <h5 class="modal-title text-center w-100" id="editBlogModalLabel{{ $blog->id }}" style="font-size: 1.5rem;">Edit Blog Article</h5>
+                    <h5 class="modal-title text-center w-100" id="editBlogModalLabel" style="font-size: 1.5rem;">Edit Blog Article</h5>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color: white; position: absolute; right: 1rem;">
                         <span aria-hidden="true">&times;</span>
                     </button>
                 </div>
-                <form action="{{ route('blogs.admin.update', $blog->id) }}" method="POST" enctype="multipart/form-data">
+                <form action="" method="POST" enctype="multipart/form-data" id="editBlogForm">
                     @csrf
                     @method('PUT')
                     <div class="modal-body">
                         <div class="row">
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_category_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Category <span class="text-danger">*</span></label>
-                                    <select class="form-control" id="edit_category_{{ $blog->id }}" name="category_id" required onchange="loadSubCategories(this.value, 'edit_sub_category_{{ $blog->id }}', '{{ $blog->id }}')">
+                                    <label for="edit_category_id" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Category <span class="text-danger">*</span></label>
+                                    <select class="form-control" id="edit_category_id" name="category_id" required onchange="loadSubCategories(this.value, 'edit_sub_category_id')">
+                                        <option value="">-- Select Category --</option>
                                         @foreach($categories as $category)
-                                            <option value="{{ $category->id }}" {{ $blog->category_id == $category->id ? 'selected' : '' }}>
-                                                {{ $category->name }}
-                                            </option>
+                                            <option value="{{ $category->id }}">{{ $category->name }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -207,8 +205,8 @@
 
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_sub_category_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Sub Category</label>
-                                    <select class="form-control" id="edit_sub_category_{{ $blog->id }}" name="sub_category_id">
+                                    <label for="edit_sub_category_id" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Sub Category</label>
+                                    <select class="form-control" id="edit_sub_category_id" name="sub_category_id">
                                         <option value="">-- Select Sub Category --</option>
                                     </select>
                                 </div>
@@ -216,8 +214,8 @@
 
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_title_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Blog Title <span class="text-danger">*</span></label>
-                                    <input type="text" class="form-control" id="edit_title_{{ $blog->id }}" name="title" value="{{ $blog->title }}" required>
+                                    <label for="edit_title" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Blog Title <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" id="edit_title" name="title" value="" required>
                                 </div>
                             </div>
                         </div>
@@ -225,31 +223,29 @@
                         <div class="row">
                             <div class="col-md-4">
                                 <div class="form-group">
-                                    <label for="edit_image_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Featured Image</label>
+                                    <label for="edit_image" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Featured Image</label>
                                     <div class="input-group">
                                         <div class="custom-file">
-                                            <input type="file" class="custom-file-input" id="edit_image_{{ $blog->id }}" name="image" accept="image/*">
-                                            <label class="custom-file-label" for="edit_image_{{ $blog->id }}">Choose file</label>
+                                            <input type="file" class="custom-file-input" id="edit_image" name="image" accept="image/*">
+                                            <label class="custom-file-label" for="edit_image">Choose file</label>
                                         </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        @if($blog->image)
-                            <div class="row">
-                                <div class="col-md-12">
-                                    <div class="mb-3">
-                                        <small class="d-block text-muted mb-2">Current image:</small>
-                                        <img src="{{ str_starts_with($blog->image, 'http') ? $blog->image : asset($blog->image) }}" alt="{{ $blog->title }}" class="img-fluid" style="max-height: 150px;">
-                                    </div>
+                        <div class="row" id="editCurrentImageWrapper" style="display: none;">
+                            <div class="col-md-12">
+                                <div class="mb-3">
+                                    <small class="d-block text-muted mb-2">Current image:</small>
+                                    <img id="editCurrentImage" src="" alt="" class="img-fluid" style="max-height: 150px;">
                                 </div>
                             </div>
-                        @endif
+                        </div>
 
                         <div class="form-group">
-                            <label for="edit_description_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description <span class="text-danger">*</span></label>
-                            <textarea class="form-control summernote" id="edit_description_{{ $blog->id }}" name="description" rows="5">{{ $blog->description }}</textarea>
+                            <label for="edit_description" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description <span class="text-danger">*</span></label>
+                            <textarea class="form-control summernote" id="edit_description" name="description" rows="5"></textarea>
                         </div>
 
                         <hr>
@@ -258,22 +254,22 @@
                         <div class="row">
                             <div class="col-md-6">
                                 <div class="form-group">
-                                    <label for="edit_meta_title_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Title</label>
-                                    <input type="text" class="form-control" id="edit_meta_title_{{ $blog->id }}" name="meta_title" value="{{ $blog->meta_title }}" placeholder="Enter meta title">
+                                    <label for="edit_meta_title" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Title</label>
+                                    <input type="text" class="form-control" id="edit_meta_title" name="meta_title" value="" placeholder="Enter meta title">
                                 </div>
                             </div>
 
                             <div class="col-md-6">
                                 <div class="form-group">
-                                    <label for="edit_meta_keywords_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Keywords</label>
-                                    <input type="text" class="form-control" id="edit_meta_keywords_{{ $blog->id }}" name="meta_keywords" value="{{ $blog->meta_keywords }}" placeholder="Enter meta keywords (comma separated)">
+                                    <label for="edit_meta_keywords" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Keywords</label>
+                                    <input type="text" class="form-control" id="edit_meta_keywords" name="meta_keywords" value="" placeholder="Enter meta keywords (comma separated)">
                                 </div>
                             </div>
                         </div>
 
                         <div class="form-group">
-                            <label for="edit_meta_description_{{ $blog->id }}" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Description</label>
-                            <textarea class="form-control" id="edit_meta_description_{{ $blog->id }}" name="meta_description" rows="3" placeholder="Enter meta description">{{ $blog->meta_description }}</textarea>
+                            <label for="edit_meta_description" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Meta Description</label>
+                            <textarea class="form-control" id="edit_meta_description" name="meta_description" rows="3" placeholder="Enter meta description"></textarea>
                         </div>
 
                     </div>
@@ -286,7 +282,6 @@
             </div>
         </div>
     </div>
-    @endforeach
 
     <!-- View Blog Modal -->
     <div class="modal fade" id="viewBlogModal" tabindex="-1" role="dialog" aria-labelledby="viewBlogModalLabel" aria-hidden="true">
@@ -529,38 +524,54 @@
         });
 
         // Load sub-categories for a given category into a select element
-        window.loadSubCategories = function(categoryId, targetSelectId, blogId) {
+        window.loadSubCategories = function(categoryId, targetSelectId, selectedSubCategoryId) {
             var $select = $('#' + targetSelectId);
             $select.html('<option value="">-- Select Sub Category --</option>');
             if (!categoryId) return;
             $.ajax({
-                url: '/admin/blogs/sub-categories/' + categoryId,
+                url: '{{ url('/admin/blogs/sub-categories') }}/' + categoryId,
                 type: 'GET',
                 success: function(data) {
                     $.each(data, function(i, sc) {
                         $select.append('<option value="' + sc.id + '">' + sc.name + '</option>');
                     });
-                    // If editing a blog, pre-select its current sub_category_id
-                    if (blogId) {
-                        var currentBlogId = blogId;
-                        // Get sub_category_id from the blog row data
-                        var row = $('#blog-table').DataTable().rows().data().filter(function(r) { return r.id == currentBlogId; });
-                        if (row.length) {
-                            $select.val(row[0].sub_category_id);
-                        }
+                    if (selectedSubCategoryId) {
+                        $select.val(selectedSubCategoryId);
                     }
                 }
             });
         };
 
-        // Handle edit button click — load sub-categories for the selected category
+        // Handle edit button click — fetch blog data and populate shared edit modal
         $(document).on('click', '.edit-blog-btn', function() {
             let blogId = $(this).data('id');
-            let categorySelect = document.getElementById('edit_category_' + blogId);
-            if (categorySelect && categorySelect.value) {
-                loadSubCategories(categorySelect.value, 'edit_sub_category_' + blogId, blogId);
-            }
-            $('#editBlogModal' + blogId).modal('show');
+            $.ajax({
+                url: '{{ url('/admin/blogs') }}/' + blogId + '/show',
+                type: 'GET',
+                success: function(blog) {
+                    $('#editBlogForm').attr('action', '{{ url('/admin/blogs') }}/' + blog.id);
+                    $('#edit_category_id').val(blog.category_id);
+                    loadSubCategories(blog.category_id, 'edit_sub_category_id', blog.sub_category_id);
+                    $('#edit_title').val(blog.title);
+                    $('#edit_image').val('');
+                    $('#edit_image').next('.custom-file-label').text('Choose file');
+                    if (blog.image) {
+                        $('#editCurrentImage').attr('src', blog.image).attr('alt', blog.title);
+                        $('#editCurrentImageWrapper').show();
+                    } else {
+                        $('#editCurrentImage').attr('src', '');
+                        $('#editCurrentImageWrapper').hide();
+                    }
+                    $('#edit_description').summernote('code', blog.description || '');
+                    $('#edit_meta_title').val(blog.meta_title || '');
+                    $('#edit_meta_keywords').val(blog.meta_keywords || '');
+                    $('#edit_meta_description').val(blog.meta_description || '');
+                    $('#editBlogModal').modal('show');
+                },
+                error: function() {
+                    alert('Failed to load blog details.');
+                }
+            });
         });
 
         // Handle delete button click
@@ -640,23 +651,16 @@
         ]
     });
 
-    // Form validation for Edit Blog modals
-    document.querySelectorAll('form[action*="/admin/blogs/"][method="POST"]').forEach(function(form) {
-        if(form.id !== 'addBlogForm') {
-            form.addEventListener('submit', function(e) {
-                let textareas = form.querySelectorAll('.summernote');
-                for(let textarea of textareas) {
-                    let description = $(textarea).summernote('code');
-                    if(!description || description.trim() === '' || description === '<p><br></p>') {
-                        e.preventDefault();
-                        alert('Please enter a description for the blog.');
-                        $(textarea).summernote('focus');
-                        return false;
-                    }
-                    $(textarea).val(description);
-                }
-            });
+    // Form validation for Edit Blog modal
+    $('#editBlogForm').on('submit', function(e) {
+        let description = $('#edit_description').summernote('code');
+        if (!description || description.trim() === '' || description === '<p><br></p>') {
+            e.preventDefault();
+            alert('Please enter a description for the blog.');
+            $('#edit_description').summernote('focus');
+            return false;
         }
+        $('#edit_description').val(description);
     });
 </script>
 @endsection
