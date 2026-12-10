@@ -139,7 +139,7 @@
 
                         <div class="form-group">
                             <label for="description" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description <span class="text-danger">*</span></label>
-                            <textarea class="form-control summernote" id="description" name="description" rows="5" placeholder="Enter blog description">{{ old('description') }}</textarea>
+                            <textarea class="form-control ckeditor-field" id="description" name="description" rows="5" placeholder="Enter blog description">{{ old('description') }}</textarea>
                         </div>
 
                         <hr>
@@ -245,7 +245,7 @@
 
                         <div class="form-group">
                             <label for="edit_description" style="color: #6c757d; font-size: 16px; font-weight: 600 !important;">Description <span class="text-danger">*</span></label>
-                            <textarea class="form-control summernote" id="edit_description" name="description" rows="5"></textarea>
+                            <textarea class="form-control ckeditor-field" id="edit_description" name="description" rows="5"></textarea>
                         </div>
 
                         <hr>
@@ -367,9 +367,14 @@
 @endsection
 
 @section('css')
-<link href="https://cdn.jsdelivr.net/npm/summernote@0.9.1/dist/summernote-lite.min.css" rel="stylesheet">
 <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap4.min.css" rel="stylesheet">
 <style>
+    .ck-editor__editable_inline {
+        min-height: 220px;
+    }
+    .ck.ck-balloon-panel {
+        z-index: 1060 !important;
+    }
     #blogsTable th,
     #blogsTable td {
         border-left: 1px solid #dee2e6 !important;
@@ -410,12 +415,95 @@
 @endsection
 
 @section('js')
-<script src="https://cdn.jsdelivr.net/npm/summernote@0.9.1/dist/summernote-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ckeditor/ckeditor5-build-classic@41.4.2/build/ckeditor.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap4.min.js"></script>
     <script>
+        let addDescriptionEditor = null;
+        let editDescriptionEditor = null;
+
+        function Base64UploadAdapterPlugin(editor) {
+            editor.plugins.get('FileRepository').createUploadAdapter = function(loader) {
+                return {
+                    upload: function() {
+                        return loader.file.then(function(file) {
+                            return new Promise(function(resolve, reject) {
+                                const reader = new FileReader();
+                                reader.onload = function() {
+                                    resolve({ default: reader.result });
+                                };
+                                reader.onerror = function(error) {
+                                    reject(error);
+                                };
+                                reader.onabort = function() {
+                                    reject();
+                                };
+                                reader.readAsDataURL(file);
+                            });
+                        });
+                    },
+                    abort: function() {}
+                };
+            };
+        }
+
+        function isEditorEmpty(html) {
+            if (!html) return true;
+            const trimmed = html.trim();
+            if (trimmed === '' || trimmed === '<p></p>' || trimmed === '<p>&nbsp;</p>') return true;
+            const temp = document.createElement('div');
+            temp.innerHTML = trimmed;
+            const hasMedia = temp.querySelector('img, figure, iframe, video, table, hr');
+            return !hasMedia && temp.textContent.replace(/\u00a0/g, '').trim() === '';
+        }
+
+        function bindEditorFormSubmit(formSelector, fieldSelector, getEditor) {
+            $(formSelector).on('submit', function(e) {
+                const editor = getEditor();
+                const description = editor ? editor.getData() : $(fieldSelector).val();
+                if (isEditorEmpty(description)) {
+                    e.preventDefault();
+                    alert('Please enter a description for the blog.');
+                    if (editor) {
+                        editor.editing.view.focus();
+                    } else {
+                        $(fieldSelector).focus();
+                    }
+                    return false;
+                }
+                if (editor) {
+                    editor.updateSourceElement();
+                }
+                $(fieldSelector).val(description);
+            });
+        }
+
+        function createBlogEditor(selector, placeholder, onReady) {
+            const el = document.querySelector(selector);
+            if (!el || typeof ClassicEditor === 'undefined') return;
+            ClassicEditor.create(el, {
+                placeholder: placeholder,
+                extraPlugins: [Base64UploadAdapterPlugin]
+            }).then(function(editor) {
+                onReady(editor);
+            }).catch(function(error) {
+                console.error('CKEditor initialization error for ' + selector + ':', error);
+            });
+        }
+
         // Initialize DataTables with AJAX
         $(document).ready(function() {
+            // Allow CKEditor 5 balloon inputs (e.g. Link URL) to receive focus inside Bootstrap 4 modals
+            if ($.fn.modal && $.fn.modal.Constructor) {
+                $.fn.modal.Constructor.prototype._enforceFocus = function() {
+                    var modal = this;
+                    $(document).off('focusin.bs.modal').on('focusin.bs.modal', function(e) {
+                        if (document !== e.target && modal._element !== e.target && !$(modal._element).has(e.target).length && !$(e.target).closest('.ck').length) {
+                            modal._element.focus();
+                        }
+                    });
+                };
+            }
             let table = $('#blogsTable').DataTable({
                 "processing": true,
                 "serverSide": false,
@@ -562,7 +650,11 @@
                         $('#editCurrentImage').attr('src', '');
                         $('#editCurrentImageWrapper').hide();
                     }
-                    $('#edit_description').summernote('code', blog.description || '');
+                    if (editDescriptionEditor) {
+                        editDescriptionEditor.setData(blog.description || '');
+                    } else {
+                        $('#edit_description').val(blog.description || '');
+                    }
                     $('#edit_meta_title').val(blog.meta_title || '');
                     $('#edit_meta_keywords').val(blog.meta_keywords || '');
                     $('#edit_meta_description').val(blog.meta_description || '');
@@ -600,16 +692,9 @@
             });
         });
 
-        // Sync Summernote code to underlying textarea before form submission
-        $('#addBlogForm').on('submit', function(e) {
-            let description = $('#description').summernote('code');
-            if(!description || description.trim() === '' || description === '<p><br></p>') {
-                e.preventDefault();
-                alert('Please enter a description for the blog.');
-                $('#description').summernote('focus');
-                return false;
-            }
-            $('#description').val(description);
+        // Sync CKEditor data to underlying textarea before form submission
+        bindEditorFormSubmit('#addBlogForm', '#description', function() {
+            return addDescriptionEditor;
         });
 
         // Reload table when modal is closed
@@ -617,7 +702,9 @@
             if($(this).attr('id') === 'addBlogModal') {
                 table.ajax.reload();
                 document.getElementById('addBlogForm').reset();
-                $('#description').summernote('reset');
+                if (addDescriptionEditor) {
+                    addDescriptionEditor.setData('');
+                }
             }
         });
     });
@@ -631,36 +718,17 @@
         });
     });
 
-    // Initialize Summernote editor with sync callback
-    $('.summernote').summernote({
-        height: 200,
-        callbacks: {
-            onChange: function(contents) {
-                $(this).val(contents);
-            }
-        },
-        toolbar: [
-            ['style', ['style']],
-            ['font', ['bold', 'underline', 'clear']],
-            ['fontname', ['fontname']],
-            ['color', ['color']],
-            ['para', ['ul', 'ol', 'paragraph']],
-            ['table', ['table']],
-            ['insert', ['link', 'picture', 'video']],
-            ['view', ['fullscreen', 'codeview', 'help']]
-        ]
+    // Initialize CKEditor 5 on Add and Edit description fields
+    createBlogEditor('#description', 'Enter blog description', function(editor) {
+        addDescriptionEditor = editor;
+    });
+    createBlogEditor('#edit_description', 'Enter blog description', function(editor) {
+        editDescriptionEditor = editor;
     });
 
     // Form validation for Edit Blog modal
-    $('#editBlogForm').on('submit', function(e) {
-        let description = $('#edit_description').summernote('code');
-        if (!description || description.trim() === '' || description === '<p><br></p>') {
-            e.preventDefault();
-            alert('Please enter a description for the blog.');
-            $('#edit_description').summernote('focus');
-            return false;
-        }
-        $('#edit_description').val(description);
+    bindEditorFormSubmit('#editBlogForm', '#edit_description', function() {
+        return editDescriptionEditor;
     });
 </script>
 @endsection

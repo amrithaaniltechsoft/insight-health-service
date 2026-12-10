@@ -163,7 +163,7 @@
 
                         <div class="form-group">
                             <label for="add_description" class="font-weight-bold" style="color: #495057;">Page Description / Content</label>
-                            <textarea class="form-control summernote" id="add_description" name="description" rows="5" placeholder="Enter page description or content"></textarea>
+                            <textarea class="form-control ckeditor-field" id="add_description" name="description" rows="5" placeholder="Enter page description or content"></textarea>
                         </div>
 
                         <div class="form-group">
@@ -307,7 +307,7 @@
 
                         <div class="form-group">
                             <label for="modal_edit_description" class="font-weight-bold" style="color: #495057;">Page Description / Content</label>
-                            <textarea class="form-control summernote" id="modal_edit_description" name="description" rows="5"></textarea>
+                            <textarea class="form-control ckeditor-field" id="modal_edit_description" name="description" rows="5"></textarea>
                         </div>
 
                         <div class="form-group">
@@ -528,9 +528,14 @@
 @stop
 
 @section('css')
-<link href="https://cdn.jsdelivr.net/npm/summernote@0.9.1/dist/summernote-lite.min.css" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap4.min.css">
 <style>
+    .ck-editor__editable_inline {
+        min-height: 200px;
+    }
+    .ck.ck-balloon-panel {
+        z-index: 1060 !important;
+    }
     #pageSeoTable tbody tr td {
         vertical-align: middle;
     }
@@ -546,63 +551,76 @@
             margin-top: 0;
         }
     }
-    .note-editor.note-frame {
-        border: 1px solid #ced4da;
-        border-radius: .25rem;
-    }
-    .note-editor .dropdown-toggle::after {
-        display: inline-block;
-    }
-    /* Ensure Summernote modal dialogs (Link, Image, Video) display on top and accept inputs */
-    .note-modal {
-        position: fixed !important;
-        top: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        z-index: 1070 !important;
-    }
-    .note-modal-backdrop {
-        position: fixed !important;
-        top: 0 !important;
-        right: 0 !important;
-        bottom: 0 !important;
-        left: 0 !important;
-        z-index: 1065 !important;
-        background-color: rgba(0, 0, 0, 0.5) !important;
-    }
-    .note-modal .note-modal-content {
-        position: relative;
-        z-index: 1071 !important;
-        background: #fff;
-    }
-    .note-modal input.note-input {
-        background-color: #fff !important;
-        cursor: text !important;
-    }
 </style>
 @stop
 
 @section('js')
-<script src="https://cdn.jsdelivr.net/npm/summernote@0.9.1/dist/summernote-lite.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ckeditor/ckeditor5-build-classic@41.4.2/build/ckeditor.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap4.min.js"></script>
 <script>
-    // Crucial: Disable Bootstrap modal focus stealing so Summernote link/image dialog inputs can receive focus & typing
-    if ($.fn.modal && $.fn.modal.Constructor) {
-        $.fn.modal.Constructor.prototype._enforceFocus = function() {};
+    let addPageSeoEditor = null;
+    let editPageSeoEditor = null;
+
+    function Base64UploadAdapterPlugin(editor) {
+        editor.plugins.get('FileRepository').createUploadAdapter = function(loader) {
+            return {
+                upload: function() {
+                    return loader.file.then(function(file) {
+                        return new Promise(function(resolve, reject) {
+                            const reader = new FileReader();
+                            reader.onload = function() {
+                                resolve({ default: reader.result });
+                            };
+                            reader.onerror = function(error) {
+                                reject(error);
+                            };
+                            reader.onabort = function() {
+                                reject();
+                            };
+                            reader.readAsDataURL(file);
+                        });
+                    });
+                },
+                abort: function() {}
+            };
+        };
     }
 
-    $(document).off('focusin.bs.modal');
-    $(document).on('shown.bs.modal', function() {
-        $(document).off('focusin.bs.modal');
-    });
+    function isEditorEmpty(html) {
+        if (!html) return true;
+        const trimmed = html.trim();
+        if (trimmed === '' || trimmed === '<p></p>' || trimmed === '<p>&nbsp;</p>') return true;
+        const temp = document.createElement('div');
+        temp.innerHTML = trimmed;
+        const hasMedia = temp.querySelector('img, figure, iframe, video, table, hr');
+        return !hasMedia && temp.textContent.replace(/\u00a0/g, '').trim() === '';
+    }
 
-    $(document).on('focusin', function(e) {
-        if ($(e.target).closest('.note-modal, .note-modal-content, .note-dialog, .note-editor').length) {
-            e.stopImmediatePropagation();
-        }
-    });
+    function createPageSeoEditor(selector, placeholder, onReady) {
+        const el = document.querySelector(selector);
+        if (!el || typeof ClassicEditor === 'undefined') return;
+        ClassicEditor.create(el, {
+            placeholder: placeholder,
+            extraPlugins: [Base64UploadAdapterPlugin]
+        }).then(function(editor) {
+            onReady(editor);
+        }).catch(function(error) {
+            console.error('CKEditor initialization error for ' + selector + ':', error);
+        });
+    }
+
+    // Allow CKEditor 5 balloon inputs (e.g. Link URL) to receive focus inside Bootstrap 4 modals
+    if ($.fn.modal && $.fn.modal.Constructor) {
+        $.fn.modal.Constructor.prototype._enforceFocus = function() {
+            var modal = this;
+            $(document).off('focusin.bs.modal').on('focusin.bs.modal', function(e) {
+                if (document !== e.target && modal._element !== e.target && !$(modal._element).has(e.target).length && !$(e.target).closest('.ck').length) {
+                    modal._element.focus();
+                }
+            });
+        };
+    }
 
 
     // Auto-slugify canonical URL inputs in modals as admin types
@@ -633,50 +651,32 @@
     });
 
     $(document).ready(function() {
-        var summernoteConfig = {
-            height: 180,
-            dialogsInBody: true,
-            toolbar: [
-                ['style', ['style']],
-                ['font', ['bold', 'italic', 'underline', 'clear']],
-                ['fontname', ['fontname']],
-                ['fontsize', ['fontsize']],
-                ['color', ['color']],
-                ['para', ['ul', 'ol', 'paragraph']],
-                ['table', ['table']],
-                ['insert', ['link', 'picture', 'video']],
-                ['view', ['fullscreen', 'codeview', 'help']]
-            ]
-        };
-
-        // Initialize Summernote
-        $('.summernote').summernote(summernoteConfig);
-
-        // Ensure Summernote is initialized when modals open
-        $(document).on('shown.bs.modal', '.modal', function() {
-            $(this).find('.summernote').each(function() {
-                if (!$(this).data('summernote')) {
-                    $(this).summernote(summernoteConfig);
-                }
-            });
+        createPageSeoEditor('#add_description', 'Enter page description or content', function(editor) {
+            addPageSeoEditor = editor;
+        });
+        createPageSeoEditor('#modal_edit_description', 'Enter page description or content', function(editor) {
+            editPageSeoEditor = editor;
         });
 
-        // Reset Add Modal Summernote on close
+        // Reset Add Modal CKEditor on close
         $('#addPageSeoModal').on('hidden.bs.modal', function() {
-            if ($('#add_description').data('summernote')) {
-                $('#add_description').summernote('reset');
+            if (addPageSeoEditor) {
+                addPageSeoEditor.setData('');
             }
         });
 
-        // Sync Summernote content to underlying textarea before submit
-        $(document).on('submit', 'form', function() {
-            $(this).find('.summernote').each(function() {
-                if ($(this).data('summernote')) {
-                    var code = $(this).summernote('code');
-                    $(this).val(code === '<p><br></p>' ? '' : code);
+        // Sync CKEditor content to underlying textarea before submit (description is optional)
+        function syncOptionalEditor(formSelector, fieldSelector, getEditor) {
+            $(formSelector).on('submit', function() {
+                const editor = getEditor();
+                if (editor) {
+                    const data = editor.getData();
+                    $(fieldSelector).val(isEditorEmpty(data) ? '' : data);
                 }
             });
-        });
+        }
+        syncOptionalEditor('#addPageSeoForm', '#add_description', function() { return addPageSeoEditor; });
+        syncOptionalEditor('#editPageSeoForm', '#modal_edit_description', function() { return editPageSeoEditor; });
         if ($.fn.DataTable) {
             $('#pageSeoTable').DataTable({
                 "pageLength": 10,
@@ -749,12 +749,10 @@
                     $('#modal_edit_title').val(data.title || '');
                     
                     let desc = data.description || '';
-                    if ($('#modal_edit_description').data('summernote')) {
-                        $('#modal_edit_description').summernote('code', desc);
+                    if (editPageSeoEditor) {
+                        editPageSeoEditor.setData(desc);
                     } else {
                         $('#modal_edit_description').val(desc);
-                        $('#modal_edit_description').summernote(summernoteConfig);
-                        $('#modal_edit_description').summernote('code', desc);
                     }
 
                     $('#modal_edit_meta_title').val(data.meta_title || '');
