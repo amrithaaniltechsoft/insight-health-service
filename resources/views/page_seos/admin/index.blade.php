@@ -682,8 +682,15 @@
                 "pageLength": 10,
                 "order": [[2, "asc"]],
                 "columnDefs": [
-                    { "orderable": false, "targets": [0, 1, 6] }
+                    { "orderable": false, "searchable": false, "targets": [0, 1, 6] }
                 ],
+                "drawCallback": function() {
+                    var api = this.api();
+                    var pageInfo = api.page.info();
+                    api.column(0, { page: 'current', order: 'current', search: 'applied' }).nodes().each(function(cell, i) {
+                        cell.innerHTML = pageInfo.start + i + 1;
+                    });
+                },
                 "language": {
                     "search": "_INPUT_",
                     "searchPlaceholder": "Search pages...",
