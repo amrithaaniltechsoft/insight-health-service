@@ -271,12 +271,14 @@ class PageSeoController extends Controller
             return response()->json(null, 404);
         }
 
-        $cleanMetaDesc = $pageSeo->meta_description 
-            ? strip_tags($pageSeo->meta_description) 
-            : ($pageSeo->description ? trim(preg_replace('/\s+/', ' ', strip_tags($pageSeo->description))) : null);
+        $cleanMetaDesc = $pageSeo->meta_description
+            ? trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($pageSeo->meta_description), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
+            : ($pageSeo->description
+                ? Str::limit(trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($pageSeo->description), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), 160)
+                : null);
 
-        $cleanOgDesc = $pageSeo->og_description 
-            ? strip_tags($pageSeo->og_description) 
+        $cleanOgDesc = $pageSeo->og_description
+            ? trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($pageSeo->og_description), ENT_QUOTES | ENT_HTML5, 'UTF-8')))
             : $cleanMetaDesc;
 
         $returnCanonical = $pageSeo->canonical_url;
