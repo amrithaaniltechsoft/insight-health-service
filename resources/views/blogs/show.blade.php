@@ -32,7 +32,11 @@
                             <a href="{{ route('blogs.category', $blog->category->id) }}" class="badge badge-primary">{{ $blog->category->name }}</a>
                         </div>
                         <div class="blog-content">
-                            <p>{!! nl2br(e($blog->description)) !!}</p>
+                            @if($blog->description !== strip_tags($blog->description))
+                                {!! $blog->description !!}
+                            @else
+                                <p>{!! nl2br(e($blog->description)) !!}</p>
+                            @endif
                         </div>
                     </div>
                 </div>
@@ -86,4 +90,41 @@
         @endif
     </div>
 </div>
+@endsection
+
+@section('css')
+<style>
+    .blog-content {
+        font-size: 0.95rem;
+        line-height: 1.85;
+        color: #374151;
+    }
+    .blog-content p {
+        margin-bottom: 1rem;
+    }
+    .blog-content p:last-child {
+        margin-bottom: 0;
+    }
+    .blog-content h1, .blog-content h2,
+    .blog-content h3, .blog-content h4 {
+        color: #1a1a2e;
+        font-weight: 700;
+        margin-top: 1.4rem;
+        margin-bottom: 0.6rem;
+    }
+    .blog-content img {
+        max-width: 100%;
+        height: auto;
+        border-radius: 8px;
+    }
+    .blog-content blockquote {
+        border-left: 4px solid #17a2b8;
+        padding: 12px 20px;
+        background: #f0f9fb;
+        border-radius: 0 8px 8px 0;
+        color: #1a1a2e;
+        font-style: italic;
+        margin: 1.2rem 0;
+    }
+</style>
 @endsection

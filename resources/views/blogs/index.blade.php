@@ -55,7 +55,7 @@
                                 </p>
                                 
                                 <p class="card-text flex-grow-1">
-                                    {{ Str::limit($blog->description, 100) }}
+                                    {{ Str::limit(trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($blog->description)))), 100) }}
                                 </p>
                                 
                                 <a href="{{ route('blogs.show', $blog->id) }}" class="btn btn-sm btn-primary">
